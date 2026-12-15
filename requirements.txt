@@ -1,0 +1,32 @@
+# Python 3.12. Install: pip install -r requirements.txt   (then once: crawl4ai-setup, for the website reader)
+
+# data and storage
+pandas==3.1.1
+duckdb==2.0.1
+pyarrow==26.0.1
+openpyxl==3.1.5
+
+# matching and normalisation (standard libraries, same code for CRM and source data)
+phonenumbers==9.0.44
+usaddress==0.5.16
+usaddress-scourgify==0.7.1
+probablepeople==0.5.6
+nameparser==1.1.3
+email-validator==2.4.0
+tldextract==5.4.0
+python-stdnum==2.2
+cleanco==2.3
+RapidFuzz==3.14.7
+
+# search, websites and AI
+requests==2.34.2
+Crawl4AI==0.9.5
+openai==3.35.1
+python-dotenv==1.2.4
+
+# data warehouse extract (needs Microsoft ODBC Driver 18 for SQL Server)
+pyodbc==5.5.0
+
+# notebook
+jupyterlab==4.6.4
+ipykernel==7.4.0

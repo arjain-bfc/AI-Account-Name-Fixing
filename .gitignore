@@ -1,0 +1,20 @@
+# secrets
+.env
+.claude/settings.local.json
+
+# data: customer records, evidence store, search cache and run outputs stay local (large, and holds customer data)
+data/
+.tmp/
+
+# earlier experiments, kept locally only (some hold customer data)
+archive/
+
+# Python / Jupyter / editors
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+.vscode/
+.idea/
+~$*
