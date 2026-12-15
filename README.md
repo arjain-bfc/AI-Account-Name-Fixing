@@ -23,7 +23,7 @@ call decides both fields, and code checks the AI's answer before anything is wri
 ## How a run flows
 
 ```
-flags.py      which fields may change for each account (booked / person's name / no DBA)
+flags.py      which fields are open for update for each account: NAME, DBA, both or neither (booked / person's name / no DBA)
    │
 store         match.py      FMCSA + Overture records tied to the account by phone, email, domain, address  -> 1_store.pkl
 fetch         search.py     Google Maps and web searches (Serper, paid, cached)
@@ -81,7 +81,7 @@ python pipeline/run.py <batch> finish --tag B         # re-apply finish.py rules
 
 ## The rules, in one place each
 
-- **What may change:** `flags.py`.
+- **Which fields are open for update:** `flags.py`.
 - **How the AI decides** (the NAME steps 1–5, DBA rules, formatting): the prompt in `ai.py`.
 - **What code double-checks** (`finish.py`):
   - A new value must be shown by a strong item or two independent medium items.

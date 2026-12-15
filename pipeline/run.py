@@ -11,8 +11,9 @@
            and the CRM write-back, one row per field                                       -> 6_writeback_<tag>.csv
                                                                                             + data/writeback.sqlite
 
-Before any step, flags.py decides which fields may change. Accounts with both fields held (booked deals, or a person's
-name with no DBA) are not matched, searched or sent to the AI; finish still lists them.
+Before any step, flags.py decides which fields are open for update (NAME, DBA, both or neither). Accounts with
+neither (booked deals, or a person's name with no DBA) are not matched, searched or sent to the AI; finish still
+lists them.
 
 Examples
   python pipeline/run.py pilot --accounts-file data/pipeline/pilot_ids.csv --max-credits 3000 --max-scrapes 300
@@ -92,7 +93,7 @@ def load_accounts(folder, accounts_file):
 
 
 def with_ai(acc):
-    """The accounts the AI works on: at least one field may change."""
+    """The accounts the AI works on: at least one field is open for update."""
     return acc[acc.use_ai_name | acc.use_ai_dba].reset_index(drop=True)
 
 
@@ -267,7 +268,7 @@ def main():
     acc = load_accounts(folder, args.accounts_file)
     write_manifest(folder, args)
     log(f'batch {args.batch}: {len(acc):,} accounts; steps {", ".join(args.steps)}')
-    log('fields the AI may change: ' + ', '.join(f'{k} {v:,}' for k, v in acc.fields.value_counts().items()))
+    log('fields open for update (accounts): ' + ', '.join(f'{k} {v:,}' for k, v in acc.fields.value_counts().items()))
     for step in STEPS:
         if step in args.steps:
             globals()[f'step_{step}'](folder, acc if step == 'finish' else with_ai(acc), args)

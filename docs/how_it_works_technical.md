@@ -6,7 +6,7 @@
 
 | Step | What happens | Output |
 |---|---|---|
-| 0. Flags (`flags.py`) | Decide which fields may change. Booked deals: none. A person's name with no DBA: hold NAME. Blank or placeholder DBA: hold DBA. | `fields` per account |
+| 0. Flags (`flags.py`) | Decide which fields are open for update (NAME, DBA, both or neither). Booked deals: neither. A person's name with no DBA: hold NAME. Blank or placeholder DBA: hold DBA. | `fields` per account |
 | 1. Store (`match.py`) | Match each account to **FMCSA** (4.5M carriers) and **Overture** (17.7M places) on tax ID, phone, email, web domain, address, owner name and business name. Values are normalised with standard libraries (phonenumbers, usaddress + scourgify, tldextract, email-validator, cleanco, nameparser) on both sides. Values used by many businesses (gmail.com, City Hall addresses) are marked *shared*. | `1_store.pkl` |
 | 2. Fetch (`search.py`, `websites.py`, `websearch.py`) | Paid, cached in `cache.sqlite`:<br>• the account's own website home page (from its website or email domain)<br>• **Google Maps**: name + city, state<br>• **Google web**: name + full address (property and people-search sites excluded)<br>• **AI web search fallback (optional, off by default)**: `--max-websearch N`; only when nothing tied *and* the account has a real name (2+ words) and a real street; at most 4 searches. Planned as a separate pass after the main run | cache |
 | 3. Build (`evidence.py`) | Every item must **tie** to the account by a matching phone, email, own domain or address. Strength: **strong** = phone / email / own domain; **medium** = address; **weak** = shared value or name only. Items get IDs (E1…), and the names shown are grouped into candidates (C1…). | `3_build.jsonl` |

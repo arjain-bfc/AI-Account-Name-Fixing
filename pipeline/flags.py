@@ -1,5 +1,5 @@
 """Flags, set in code: for each account, whether the AI's NAME and the AI's DBA are used (written back to the CRM).
-The AI always gives both; every rule about what may change lives here. Accounts with both flags off are skipped (not
+The AI always gives both; every rule about which fields are open for update lives here. Accounts with both flags off are skipped (not
 matched, searched or sent to the AI).
 
   NAME is the legal name (the registered company, or the owner for a sole proprietor).
