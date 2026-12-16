@@ -3,7 +3,7 @@
 Steps
   1. extract   sources/<source>.sql pulls raw values out of each source file:
                  rec   one row per source record (display name, status, address, reference, detail such as
-                       FMCSA entity type and filing dates, or an Overture chain brand)
+                       FMCSA filing dates and mailing address, or an Overture chain brand)
                  nm    every name a record carries (legal, dba, previous, owner company ...)
                  kraw  every raw search value (phone, email, website, address, person, EIN) + its role
   2. normalize every distinct raw value is turned into a key ONCE by the libraries in normalize.py, on all cores,

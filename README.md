@@ -5,7 +5,7 @@ For each account the system gathers evidence (public records, Google results, th
 call decides both fields, and code checks the AI's answer before anything is written.
 
 - **Booked deals** take the LeasePlus name and DBA as they are.
-- **Accounts with no evidence** keep their current values (formatted).
+- **Accounts with no evidence** keep their current values (AI only formats).
 - **Every write** lists the evidence behind it.
 
 ## Folders
@@ -57,10 +57,31 @@ Each source is downloaded once into `data/sources/`, then loaded into the eviden
 | | FMCSA (US DOT motor-carrier census) | Overture Maps places |
 |---|---|---|
 | Size | ~4.5M carriers | ~17.7M US places |
-| Names | legal name, DBA | main name, plus official / alternate / short names (rare: ~15k places) |
+| Names | legal name, DBA | main name |
 | Match keys | main phone, cell, fax, email (and its domain), physical address, mailing address (when different), officers | phones, emails (and their domains), websites, address |
-| Record detail shown to the AI | active / inactive, entity type (corporation, individual, partnership; filled for ~16%), last filing update, first registered | open / closed, category, which feeds it came from (Meta, Microsoft, Foursquare, BrightQuery), chain brand |
+| Record detail shown to the AI | active / inactive, last filing update, first registered, mailing address | open / closed, category, which feeds it came from (Meta, Microsoft, Foursquare, BrightQuery), chain brand |
 | Cost | free, public API (data.transportation.gov) | free, public files (Amazon S3) |
+
+## Tech used
+
+| What | Used for | Where |
+|---|---|---|
+| Python 3.12 | everything | `pipeline/` |
+| Azure OpenAI (deployment set in `.env`) | the one AI call per account; optional AI web search | `ai.py`, `websearch.py` |
+| Serper (Google search API, paid) | Google Maps and web searches | `search.py` |
+| Crawl4AI | reads the home page of the account's own website | `websites.py` |
+| DuckDB | evidence store, loading the downloads, Overture download (see *What DuckDB does here*) | `build_store.py`, `match.py`, `sources/*.sql` |
+| SQLite | search cache, write-back log | `cache.py`, `run.py` |
+| SQL Server (pyodbc) | account extract from the DWH | `get_data/pull_accounts.py` |
+| FMCSA public API (Socrata), Overture public files (S3) | the two public sources | `get_data/` |
+| phonenumbers, email-validator, tldextract | phone, email and website keys | `normalize.py` |
+| usaddress, usaddress-scourgify | address keys (USPS standard form) | `normalize.py` |
+| cleanco, nameparser, probablepeople, python-stdnum | legal endings, person names, person-vs-business, tax IDs | `normalize.py`, `names.py`, `flags.py` |
+| RapidFuzz | name similarity | `match.py`, `evidence.py`, `search.py`, `finish.py` |
+| pandas, pyarrow | tables and Parquet files | throughout |
+| Jupyter | the walkthrough notebook | `notebooks/` |
+
+Versions are pinned in `requirements.txt`.
 
 ## How a run flows
 
@@ -81,8 +102,23 @@ finish        finish.py     proof check, legal-ending check, one spelling, CRM w
                                                                                                          -> 6_writeback_<tag>.csv
 ```
 
-Shared pieces: `normalize.py` turns phones, emails, domains, addresses and names into match keys with standard
-libraries (the same code on both sides); `cache.py` stores searches and website reads; `common.py` holds paths.
+Shared pieces: `normalize.py` puts phones, emails, websites, addresses and names into one standard form (a *match
+key*) so the same value written two ways still matches, using the same code for our accounts and the public records;
+`cache.py` saves every search and website read; `common.py` holds file paths.
+
+## Words used here
+
+| Word | Meaning |
+|---|---|
+| **batch** | a set of accounts processed together; its files are in `data/runs/<batch>/` |
+| **run name** (`--tag`) | a label for one AI run on a batch, so runs sit side by side instead of overwriting each other. Use the date plus what changed, e.g. `2026-12-15_fmcsa-fax-mailing` (older runs use single letters A, B, C, D) |
+| **evidence item** | one thing found about an account (a public record, a search result, its website), numbered E1, E2 ... |
+| **tied** | an evidence item counts only if it shares a phone, email, website or address with the account |
+| **strong / medium / weak** | how an item is tied: strong = phone, email or own website; medium = address; weak = a value many businesses share, or the name only |
+| **match key** | a phone, email, website or address in one standard form (see above) |
+| **evidence store** | the local database of public records (FMCSA, Overture) searched for every account |
+| **open for update / held** | whether a field may be changed for an account; a held field keeps its current value |
+| **write-back** | the rows to be written to the CRM: old value, new value, and the evidence behind it |
 
 ## Setup
 
@@ -107,24 +143,30 @@ One-time data setup, in this order (everything goes to `data/`):
 
 ```
 python pipeline/run.py <batch> --accounts-file <ids.csv> --max-credits 3000 --max-scrapes 300
-python pipeline/run.py <batch> ai finish --tag B      # a second AI run on the same evidence
-python pipeline/run.py <batch> finish --tag B         # re-apply finish.py rules to saved answers (free)
+python pipeline/run.py <batch> ai finish --tag 2026-12-15_new-prompt   # another AI run on the same evidence
+python pipeline/run.py <batch> finish --tag 2026-12-15_new-prompt       # re-apply finish.py rules to saved answers (free)
 ```
 
-`--max-credits` caps new Google searches (0 = cache only); `--max-websearch` the optional AI web search (0 = off).
+`--max-credits` caps new paid Google searches (0 = use only searches already saved); `--max-websearch` caps the
+optional AI web search (0 = off).
 
-## Tracing and checks
+## Tracing a value back, and checking changes
 
-- **Every written value** has a chain: `6_writeback_<tag>.csv` (old value, new value, decision, evidence IDs, check
-  note, AI reason) → `5_results_<tag>.csv` (what the AI proposed vs what was written) → `3_build.jsonl` (each evidence
-  item: source, record ID or URL, name shown, and `linked_by`: which phone/email/address tied it) → the raw result in
-  `cache.sqlite` or the source record. `trace()` in the notebook prints this chain for any account.
-- **Every run** appends a line to `data/runs/<batch>/runs.jsonl`: date, steps, settings, git commit, code and prompt
-  fingerprints, AI model, and the dates of the input files.
-- **Regression check** after changing `finish.py`, `names.py` or `flags.py` (free, uses saved AI answers):
-  `python pipeline/replay.py random300:D sample1000:B` lists every account that would now come out differently.
-- **Prompt changes**: a new AI run on the same evidence with a new tag (`ai finish --tag X`), then compare the two
-  `5_results` files.
+- **Where did a written value come from?** Follow the files back: `6_writeback_<run>.csv` (old value, new value,
+  decision, evidence IDs, AI reason) → `5_results_<run>.csv` (what the AI proposed and what was finally written) →
+  `3_build.jsonl` (each evidence item: source, record ID or link, name shown, and `linked_by`: which phone, email or
+  address tied it) → the saved search result in `cache.sqlite` or the public record. `trace()` in the notebook prints
+  all of this for any account.
+- **What exactly ran?** Every run adds a line to `data/runs/<batch>/runs.jsonl`: date, steps, settings, the git commit,
+  a short code that changes whenever the code or the prompt changes (so two runs with the same code are known to match),
+  the AI model, and the dates of the input files.
+- **Re-check after a rule change** (free, no AI calls): after editing `finish.py`, `names.py` or `flags.py`, run
+  `python pipeline/replay.py random300:D sample1000:B`. It re-applies the current rules to AI answers already saved and
+  lists every account that would now come out differently. If only the accounts you meant to change are listed, the
+  edit is safe.
+- **Trying a prompt change:** run the AI again on the same evidence under a new run name, then compare the two
+  `5_results` files. Expect some difference from the AI alone: two runs of the same prompt differ on about 10% of
+  accounts, mostly wording and capitals.
 
 ## The rules, in one place each
 

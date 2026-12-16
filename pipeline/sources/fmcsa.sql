@@ -8,8 +8,7 @@ INSERT INTO rec (source, rec_id, name, status, street, city, state, zip5, refere
 SELECT DISTINCT ON (dot_number) 'FMCSA', dot_number, legal_name,
        CASE status_code WHEN 'A' THEN 'active' ELSE 'inactive' END, phy_street, phy_city, phy_state, zip5(phy_zip),
        'USDOT ' || dot_number,
-       concat_ws(' | ', 'entity type: ' || lower(nullif(trim(business_org_desc), '')),
-                       'last filing update: ' || strftime(try_strptime(nullif(trim(mcs150_date), ''), '%Y%m%d'), '%Y-%m-%d'),
+       concat_ws(' | ', 'last filing update: ' || strftime(try_strptime(nullif(trim(mcs150_date), ''), '%Y%m%d'), '%Y-%m-%d'),
                        'first registered: ' || strftime(try_strptime(nullif(trim(add_date), ''), '%Y%m%d'), '%Y-%m-%d'),
                        'mailing address: ' || CASE WHEN upper(trim(carrier_mailing_street)) <> upper(trim(coalesce(phy_street, '')))
                            THEN carrier_mailing_street || ', ' || carrier_mailing_city || ', ' || carrier_mailing_state || ' ' || zip5(carrier_mailing_zip) END)

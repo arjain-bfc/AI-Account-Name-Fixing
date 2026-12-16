@@ -1,4 +1,4 @@
-"""Regression check for finish.py rules: re-apply the current rules to saved AI answers and compare with saved results.
+"""Re-check after a rule change (finish.py, names.py, flags.py): re-apply the current rules to saved AI answers and compare with saved results.
 No AI or search cost. Run it after changing finish.py, names.py or flags.py, before a real run.
 
   python pipeline/replay.py random300:C sample1000:B      (batch:tag pairs; default: every batch with saved results)

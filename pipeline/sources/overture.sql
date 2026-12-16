@@ -12,11 +12,8 @@ SELECT 'Overture', id, name, coalesce(status, 'unknown'), street, town, st, zip5
        'brand: ' || brand
 FROM s;
 
--- names: the main name and any official / alternate / short names (a chain's brand stays in detail only)
-INSERT INTO nm SELECT DISTINCT 'Overture', id, n, t FROM (
-    SELECT id, name n, 'listing (' || feed || ')' t FROM s
-    UNION ALL SELECT id, unnest(alt_names), 'listing alternate name (' || feed || ')' FROM s
-) WHERE n IS NOT NULL AND trim(n) <> '';
+-- the place's name (a chain's brand stays in detail only)
+INSERT INTO nm SELECT DISTINCT 'Overture', id, name, 'listing (' || feed || ')' FROM s WHERE name IS NOT NULL AND trim(name) <> '';
 
 INSERT INTO kraw SELECT DISTINCT 'Overture', id, key_type, raw, coalesce(extra, ''), role || ' (' || feed || ')', shown FROM (
     SELECT id, feed, 'phone' key_type, p raw, NULL extra, 'listing phone' role, p shown FROM (SELECT id, feed, unnest(phones) p FROM s)

@@ -1,7 +1,7 @@
 """One-time download of Overture places in the US (lower 48 + AK + HI), only the columns the pipeline uses.
 Output: data/sources/overture_us_places.parquet (about 17.7M places; read straight from Overture's public S3, ~1 hour).
 
-  names        name (primary), alt_names (official / alternate / short names), brand (chain brand name)
+  names        name (primary), brand (chain brand name)
   contact      phones, websites, emails, socials                                    (matching keys)
   address      street, town, region, postcode (the first address)                  (matching key)
   record info  operating_status, basic_category, confidence, sources (which feeds)
@@ -25,10 +25,7 @@ for i, (x1, y1, x2, y2) in enumerate(US_BOXES):
     part = OUT.with_name(f"overture_us_part{i}.tmp.parquet")
     con.execute(f"""
         COPY (
-            SELECT id, names.primary AS name,
-                   list_distinct(list_filter(list_transform(names.rules, lambda r: r.value),
-                                             lambda v: v IS NOT NULL AND v <> names.primary)) AS alt_names,
-                   brand.names.primary AS brand, phones, websites, socials, emails,
+            SELECT id, names.primary AS name, brand.names.primary AS brand, phones, websites, socials, emails,
                    addresses[1].freeform AS street, addresses[1].locality AS town, addresses[1].region AS region,
                    addresses[1].postcode AS postcode, confidence, basic_category AS category, operating_status AS status,
                    list_transform(sources, lambda s: s.dataset) AS sources,

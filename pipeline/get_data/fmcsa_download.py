@@ -4,7 +4,7 @@ only the columns the pipeline uses, all in one file. Output: data/sources/fmcsa_
   names        legal_name, dba_name
   contact      phone, cell_phone, fax, email_address, company_officer_1/2 (matching keys)
   addresses    phy_* (physical), carrier_mailing_* (mailing)              (matching keys)
-  record info  status_code (A = active), business_org_desc (entity type), mcs150_date (last filing update),
+  record info  status_code (A = active), mcs150_date (last filing update),
                add_date (first registered)
 
 Public API, no key needed. Pages of 1M rows in a fixed order, each saved as it arrives (re-running resumes),
@@ -18,7 +18,7 @@ import pandas as pd, requests
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'data/sources/fmcsa_carriers.csv'
 URL = 'https://data.transportation.gov/resource/az4n-8mr2.csv'
-COLUMNS = ['dot_number', 'legal_name', 'dba_name', 'status_code', 'business_org_desc', 'mcs150_date', 'add_date',
+COLUMNS = ['dot_number', 'legal_name', 'dba_name', 'status_code', 'mcs150_date', 'add_date',
            'phone', 'cell_phone', 'fax', 'email_address', 'company_officer_1', 'company_officer_2',
            'phy_street', 'phy_city', 'phy_state', 'phy_zip',
            'carrier_mailing_street', 'carrier_mailing_city', 'carrier_mailing_state', 'carrier_mailing_zip']
