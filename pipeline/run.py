@@ -1,6 +1,6 @@
 """Account-name cleanup, run in steps. Each step saves its output in data/runs/<batch>/ and can be re-run on its own.
 
-  store    match accounts to FMCSA + Overture records (match.py), 10,000 at a time      -> 1_store.pkl
+  store    match accounts to FMCSA + Overture records (match.py), 10,000 at a time      -> 1_store.parquet
   fetch    Google searches (search.py) and own-website home pages (websites.py); paid, cached in data/cache.sqlite.
            Optional, off by default: --max-websearch N adds an AI web search (websearch.py) for accounts where nothing
            tied but there is a real name and street - meant as a separate pass after the main run
@@ -99,7 +99,7 @@ def with_ai(acc):
 
 def staged(folder, acc):
     """Per account: (account, store evidence with IDs, Known keys, own domains). Cheap; rebuilt by fetch and build."""
-    out = pd.read_pickle(folder / '1_store.pkl')
+    out = pd.read_parquet(folder / '1_store.parquet')
     by_acc = dict(tuple(out.groupby('account_id')))
     rows = []
     for _, a in acc.iterrows():
@@ -123,7 +123,7 @@ def step_store(folder, acc, args):
     for n in range(0, len(acc), CHUNK):
         parts.append(match.run(acc.iloc[n:n + CHUNK], E.STORE_SOURCES))
         log(f'store: {min(n + CHUNK, len(acc)):,}/{len(acc):,} accounts matched')
-    pd.concat(parts).to_pickle(folder / '1_store.pkl')
+    pd.concat(parts).reset_index(drop=True).to_parquet(folder / '1_store.parquet', index=False)
 
 
 def step_fetch(folder, acc, args):

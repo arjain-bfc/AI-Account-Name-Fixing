@@ -89,7 +89,7 @@ Versions are pinned in `requirements.txt`.
 flags.py      which fields are open for update for each account: NAME, DBA, both or neither (booked / person's name / no DBA)
    │
 store         match.py      FMCSA + Overture records in the evidence store tied to the account by phone,
-                            email, domain or address                                                     -> 1_store.pkl
+                            email, domain or address                                                     -> 1_store.parquet
 fetch         search.py     Google Maps and web searches (Serper, paid, cached)
               websites.py   the home page of the account's own website
               websearch.py  OPTIONAL, off by default (--max-websearch 0): an AI web search for accounts where nothing
