@@ -17,7 +17,7 @@ call decides both fields, and code checks the AI's answer before anything is wri
 | `pipeline/sources/` | one SQL file per public source: how its download is loaded into the evidence store | yes |
 | `notebooks/walkthrough.ipynb` | one account through every step, tracing a written value to its source, batch checks | yes |
 | `docs/` | one-page write-ups: how it works, for data people and for business users | yes |
-| `data/` | all data (below) | **no**: customer data, ~70 GB |
+| `data/` | all data (below) | **no**: customer data, ~35 GB (evidence store ~18 GB, raw FMCSA + Overture downloads ~16 GB) |
 | `archive/` | earlier experiments, kept for reference | **no** |
 
 ## Data (`data/`, local only)
