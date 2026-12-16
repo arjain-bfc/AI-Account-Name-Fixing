@@ -2,7 +2,8 @@
 
 Steps
   1. extract   sources/<source>.sql pulls raw values out of each source file:
-                 rec   one row per source record (display name, status, address, reference)
+                 rec   one row per source record (display name, status, address, reference, detail such as
+                       FMCSA entity type and filing dates, or an Overture chain brand)
                  nm    every name a record carries (legal, dba, previous, owner company ...)
                  kraw  every raw search value (phone, email, website, address, person, EIN) + its role
   2. normalize every distinct raw value is turned into a key ONCE by the libraries in normalize.py, on all cores,
@@ -51,6 +52,7 @@ def normalize_todo(con, todo_sql, out_table, kind):
     n = pq.ParquetFile(src).metadata.num_rows
     say(f'  {kind}: {n:,} new distinct values to clean')
     if n == 0:
+        src.unlink()                      # an empty list must not be reused by the next run
         return
     done, part = 0, 0
     with Pool(max(1, os.cpu_count() - 1)) as pool:
@@ -90,7 +92,8 @@ def main():
     con.execute("SET memory_limit = '26GB'")
     con.execute(f"SET temp_directory = '{(DATA / 'duckdb_tmp').as_posix()}'")
     con.execute("""CREATE TABLE IF NOT EXISTS rec (source VARCHAR, rec_id VARCHAR, name VARCHAR, status VARCHAR,
-                       street VARCHAR, city VARCHAR, state VARCHAR, zip5 VARCHAR, reference VARCHAR)""")
+                       street VARCHAR, city VARCHAR, state VARCHAR, zip5 VARCHAR, reference VARCHAR, detail VARCHAR)""")
+    con.execute("ALTER TABLE rec ADD COLUMN IF NOT EXISTS detail VARCHAR")      # stores built before detail existed
     con.execute("CREATE TABLE IF NOT EXISTS nm (source VARCHAR, rec_id VARCHAR, name VARCHAR, name_type VARCHAR)")
     con.execute("""CREATE TABLE IF NOT EXISTS kraw (source VARCHAR, rec_id VARCHAR, key_type VARCHAR, raw VARCHAR,
                        extra VARCHAR, role VARCHAR, shown VARCHAR)""")

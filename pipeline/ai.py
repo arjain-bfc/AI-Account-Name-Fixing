@@ -24,6 +24,11 @@ EVIDENCE = """Evidence
   snippet (ignore site names like "Yelp" and list pages like "Top 10 ...").
 - Kinds: registry = FMCSA or a state licence/registry page (other_names can list the carrier's DBA); self-published =
   the business's own website or social page; listings = Google Maps, Overture, BBB and other directories.
+- Store records can carry "detail". FMCSA: the entity type from the carrier's own filing (corporation, individual or
+  partnership; often missing), the date of its last filing update and when it first registered; Overture: the chain
+  brand, if any. "corporation" means a registered company (Inc., Corp. or LLC - it does not say which ending);
+  "individual" means the registered name is the owner, not a company. A record not updated for many years may show an
+  old name.
 - Own website = the home page of the account's website or email domain; weak when nothing on it matches the account
   (an old, reused or unrelated domain).
 - "web page (AI web search)": found by a last-resort AI web search; snippet is the page text it quoted, which code

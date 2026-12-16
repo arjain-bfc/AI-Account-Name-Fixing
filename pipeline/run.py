@@ -16,7 +16,7 @@ neither (booked deals, or a person's name with no DBA) are not matched, searched
 lists them.
 
 Examples
-  python pipeline/run.py pilot --accounts-file data/pipeline/pilot_ids.csv --max-credits 3000 --max-scrapes 300
+  python pipeline/run.py pilot --accounts-file data/batch_ids/pilot_ids.csv --max-credits 3000 --max-scrapes 300
   python pipeline/run.py pilot ai finish --tag B        (a second AI run on the same evidence)
   python pipeline/run.py pilot finish --tag B           (after changing a rule in finish.py: no AI cost)
 """

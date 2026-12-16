@@ -1,5 +1,5 @@
 """Run accounts.sql against the DWH and save data/account_name_fixing_records.csv.
-The previous extract is kept as data/account_name_fixing_records_<its date>.csv.
+The previous extract is kept as data/old/account_name_fixing_records_<its date>.csv.
 federal_tax_id is kept for local exact matching only; it can hold SSNs and must never go to the AI or a search.
 """
 import os, time, warnings
@@ -14,10 +14,11 @@ load_dotenv(HERE / '.env')      # DWH_SERVER (and optionally DWH_DATABASE)
 
 if OUT.exists():
     stamp = time.strftime('%Y%m%d', time.localtime(OUT.stat().st_mtime))
-    backup = OUT.with_name(f'{OUT.stem}_{stamp}.csv')
+    backup = OUT.parent / 'old' / f'{OUT.stem}_{stamp}.csv'
+    backup.parent.mkdir(exist_ok=True)
     if not backup.exists():
         os.replace(OUT, backup)
-        print('previous extract kept as', backup.name)
+        print('previous extract kept as', backup)
 
 con = pyodbc.connect('Driver={ODBC Driver 18 for SQL Server};'
                      f"Server={os.environ['DWH_SERVER']};Database={os.environ.get('DWH_DATABASE', 'DataWarehouse')};"

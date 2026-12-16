@@ -118,6 +118,7 @@ def store_evidence(out, crowded=False):
         ev.append({'source_type': 'data store', 'source': src, 'record': str(r.reference).split('|')[0].strip() if r.source == 'FMCSA'
                    else f'Overture place {r.rec_id}', 'name_shown': r.record_name, 'other_names': r.all_names,
                    'address': r.record_address, 'status': None if pd.isna(r.status) else r.status,
+                   'detail': getattr(r, 'detail', None) if isinstance(getattr(r, 'detail', None), str) and r.detail else None,
                    'linked_by': (r.evidence if isinstance(r.evidence, str) else 'name similarity only, nearby')
                                 + (' (address shared by several businesses)' if crowded and 'addr' in matched else ''),
                    'strength': st, 'registry': r.source == 'FMCSA', 'self_published': False,

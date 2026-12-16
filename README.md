@@ -10,22 +10,65 @@ call decides both fields, and code checks the AI's answer before anything is wri
 
 ## Folders
 
-| Folder | What is in it |
-|---|---|
-| `pipeline/` | the code (below) |
-| `pipeline/get_data/` | one-off downloads: the account extract (`accounts.sql`, `pull_accounts.py`), Overture places, FMCSA emails, the ZIP-neighbour table |
-| `pipeline/sources/` | one SQL file per public source, read by `build_store.py` |
-| `notebooks/walkthrough.ipynb` | one account through every step, tracing a written value to its source, batch checks (no cost) |
-| `docs/` | one-page write-ups: how it works, for data people and for business users |
-| `data/` | **local only, not in git** (customer data, ~70 GB): inputs, the evidence store (`evidence_store.duckdb`), the search cache (`cache.sqlite`), every run in `data/runs/<batch>/` |
-| `archive/` | **local only, not in git**: earlier experiments, kept for reference |
+| Folder | What is in it | In git |
+|---|---|---|
+| `pipeline/` | the code (see *How a run flows*) | yes |
+| `pipeline/get_data/` | one-time downloads: the account extract, FMCSA, Overture, the ZIP-neighbour table | yes |
+| `pipeline/sources/` | one SQL file per public source: how its download is loaded into the evidence store | yes |
+| `notebooks/walkthrough.ipynb` | one account through every step, tracing a written value to its source, batch checks | yes |
+| `docs/` | one-page write-ups: how it works, for data people and for business users | yes |
+| `data/` | all data (below) | **no**: customer data, ~70 GB |
+| `archive/` | earlier experiments, kept for reference | **no** |
+
+## Data (`data/`, local only)
+
+| Path | What it is | Made by |
+|---|---|---|
+| `account_name_fixing_records.csv` | the accounts from DWH `dim.Account`, with contacts; the pipeline's input | `get_data/pull_accounts.py` |
+| `sources/fmcsa_carriers.csv` | FMCSA motor-carrier census, one row per USDOT number (see *Public sources*) | `get_data/fmcsa_download.py` |
+| `sources/overture_us_places.parquet` | Overture Maps places in the US (see *Public sources*) | `get_data/overture_download.py` |
+| `reference/reference.duckdb` | ZIP codes within 30 km of each other, for the "similar name nearby" search | `get_data/zip_neighbors.py` |
+| `evidence_store.duckdb` | **the evidence store**: every FMCSA and Overture record with its names and match keys | `build_store.py` |
+| `business_words.txt` | words common in business names, used to tell a person's name from a business name | `flags.py` |
+| `cache.sqlite` | every Google search, website read and AI web search, as received (each paid for once) | `run.py fetch` |
+| `runs/<batch>/` | one folder per batch: accounts, store matches, evidence, AI answers, results, write-back, `runs.jsonl` | `run.py` |
+| `writeback.sqlite` | every field decision from every run, one row per account, field and run | `run.py finish` |
+| `batch_ids/` | the account-ID lists that define each test batch | by hand |
+| `reports/` | spreadsheets for people: summaries, Amber's reviews, examples | by hand |
+| `analysis/` | one-off test results and logs | by hand |
+| `sources/old_downloads/`, `sources/not_used/`, `old/` | earlier downloads and extracts, sources tried and dropped (USPTO, state registries), backups | kept for reference |
+
+**What DuckDB does here.** DuckDB is a database that lives in a single file and runs inside Python, with no server.
+It does three jobs:
+1. **Holds the evidence store** (`evidence_store.duckdb`): ~22M public records, every name they carry and every
+   phone/email/website/address turned into a standard match key. Matching 300 accounts against all of it takes about
+   90 seconds (`match.py`), because the lookups are joins on those keys.
+2. **Loads the downloads**: the `pipeline/sources/*.sql` files read the CSV and Parquet files directly with SQL.
+3. **Downloads Overture**: `overture_download.py` queries Overture's public files on Amazon S3 and keeps only US places
+   and the columns we use.
+
+SQLite (also one file, built into Python) is used for the two small row-by-row stores: the search cache and the
+write-back log.
+
+## Public sources
+
+Each source is downloaded once into `data/sources/`, then loaded into the evidence store by its SQL file.
+
+| | FMCSA (US DOT motor-carrier census) | Overture Maps places |
+|---|---|---|
+| Size | ~4.5M carriers | ~17.7M US places |
+| Names | legal name, DBA | main name, plus official / alternate / short names (rare: ~15k places) |
+| Match keys | main phone, cell, fax, email (and its domain), physical address, mailing address (when different), officers | phones, emails (and their domains), websites, address |
+| Record detail shown to the AI | active / inactive, entity type (corporation, individual, partnership; filled for ~16%), last filing update, first registered | open / closed, category, which feeds it came from (Meta, Microsoft, Foursquare, BrightQuery), chain brand |
+| Cost | free, public API (data.transportation.gov) | free, public files (Amazon S3) |
 
 ## How a run flows
 
 ```
 flags.py      which fields are open for update for each account: NAME, DBA, both or neither (booked / person's name / no DBA)
    │
-store         match.py      FMCSA + Overture records tied to the account by phone, email, domain, address  -> 1_store.pkl
+store         match.py      FMCSA + Overture records in the evidence store tied to the account by phone,
+                            email, domain or address                                                     -> 1_store.pkl
 fetch         search.py     Google Maps and web searches (Serper, paid, cached)
               websites.py   the home page of the account's own website
               websearch.py  OPTIONAL, off by default (--max-websearch 0): an AI web search for accounts where nothing
@@ -49,12 +92,16 @@ crawl4ai-setup                           # once, for the website reader
 copy .env.example .env                   # then fill in the keys
 ```
 
-One-time data setup (all output goes to `data/`):
-- `python pipeline/get_data/pull_accounts.py` extracts the accounts from the DWH (`DWH_SERVER` in `.env`).
-- The source downloads go in `data/sources/` (FMCSA census and emails, Overture places: see `pipeline/get_data/`).
-- `python pipeline/get_data/zip_neighbors.py` builds the ZIP-neighbour table from `data/zip_centroids.csv`.
-- `python pipeline/build_store.py` builds the evidence store, which takes about 5 hours.
-- `python pipeline/flags.py` builds the business-word list.
+One-time data setup, in this order (everything goes to `data/`):
+
+| Step | Command | Time |
+|---|---|---|
+| 1. Accounts from the DWH (`DWH_SERVER` in `.env`) | `python pipeline/get_data/pull_accounts.py` | minutes |
+| 2. FMCSA download | `python pipeline/get_data/fmcsa_download.py` | ~30 min |
+| 3. Overture download | `python pipeline/get_data/overture_download.py` | ~1 hour |
+| 4. ZIP neighbours (needs `data/reference/zip_centroids.csv`) | `python pipeline/get_data/zip_neighbors.py` | 1 min |
+| 5. Evidence store | `python pipeline/build_store.py` (or `build_store.py fmcsa` to reload one source) | hours |
+| 6. Business-word list | `python pipeline/flags.py` | 1 min |
 
 ## Run it
 
@@ -75,7 +122,7 @@ python pipeline/run.py <batch> finish --tag B         # re-apply finish.py rules
 - **Every run** appends a line to `data/runs/<batch>/runs.jsonl`: date, steps, settings, git commit, code and prompt
   fingerprints, AI model, and the dates of the input files.
 - **Regression check** after changing `finish.py`, `names.py` or `flags.py` (free, uses saved AI answers):
-  `python pipeline/replay.py random300:C sample1000:B` lists every account that would now come out differently.
+  `python pipeline/replay.py random300:D sample1000:B` lists every account that would now come out differently.
 - **Prompt changes**: a new AI run on the same evidence with a new tag (`ai finish --tag X`), then compare the two
   `5_results` files.
 

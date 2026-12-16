@@ -68,7 +68,7 @@ def account_keys(acc):
 def run(acc, sources):
     """The top 5 store records per account (one row each; accounts with none keep one empty row)."""
     con = connect()
-    con.execute(f"ATTACH IF NOT EXISTS '{(DATA / 'reference.duckdb').as_posix()}' AS ref (READ_ONLY)")
+    con.execute(f"ATTACH IF NOT EXISTS '{(DATA / 'reference' / 'reference.duckdb').as_posix()}' AS ref (READ_ONLY)")
     acc = acc.copy()
     acc['zip'] = acc.postal_code.map(N.zip5)
     acc['names'] = [sorted(n for n in {N.name_clean(x), N.name_clean(y)} if n) for x, y in zip(acc.name, acc.doing_business_as)]
@@ -149,10 +149,10 @@ def run(acc, sources):
         WITH names AS (SELECT m.source, m.rec_id, string_agg(DISTINCT m.name || ' [' || m.name_type || ']', ' | ' ORDER BY m.name || ' [' || m.name_type || ']') all_names
                        FROM nm m JOIN topk USING (source, rec_id) GROUP BY 1, 2)
         SELECT r.source, r.rec_id, r.name record_name, r.status, concat_ws(', ', r.street, r.city, r.state, r.zip5) record_address,
-               r.reference, names.all_names
+               r.reference, r.detail, names.all_names
         FROM rec r JOIN topk USING (source, rec_id) LEFT JOIN names USING (source, rec_id)""").df()
     top = top.merge(det, how='left')
     cols = ['account_id', 'rank', 'points', 'signals', 'matched_on', 'source', 'record_name', 'all_names', 'status',
-            'record_address', 'reference', 'name_sim', 'name_matched', 'evidence', 'rec_id']
+            'record_address', 'reference', 'detail', 'name_sim', 'name_matched', 'evidence', 'rec_id']
     out = acc.drop(columns=['names', 'zip', 'federal_tax_id'], errors='ignore').merge(top[cols], how='left', on='account_id')
     return out
