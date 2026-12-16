@@ -3,8 +3,9 @@
   store     FMCSA + Overture records the matcher tied to the account (match.py)
   search    Google results (search.py)
   own site  the home page of the account's website or email domain (websites.py)
-  tie       an item counts only when a phone, email, website domain or address in it matches the account or a store
-            record already tied to it - cleaned with normalize.py on both sides. Keys shared by many businesses
+  tie       an item counts only when a phone, email, website domain or address in it matches the account's own value -
+            cleaned with normalize.py on both sides. (Values from matched records are not reused: one wrong CRM value
+            could then make several items look like independent proof.) Keys shared by many businesses
             (keys_shared: gmail.com, City Hall addresses ...) only count as 'shared'.
   strength  strong = phone / email / own domain; medium = address; weak = shared value or name only
 
@@ -24,18 +25,14 @@ OWN_DOMAIN_MAX = 1000
 
 
 class Known:
-    """Every key tied to the account: its own values plus those of store records tied to it by a non-name key."""
-    def __init__(self, a, store_ev, rec_keys, shared_n, crowded=False):
-        """rec_keys and shared_n come from lookup_keys (one query for all accounts)."""
+    """Every key of the account's own values (phone, email, website/email domain, address)."""
+    def __init__(self, a, shared_n, crowded=False):
+        """shared_n comes from shared_keys (one query for all accounts)."""
         self.by = {t: {} for t in ('phone', 'email', 'domain', 'addr')}     # key -> where we know it from
         ak = M.account_keys(pd.DataFrame([a]))
         for r in ak.itertuples():
             if r.key_type in self.by:
                 self.by[r.key_type].setdefault(r.key, f'account {r.our_field}')
-        for e in store_ev:
-            if e['strength'] in (STRONG, MEDIUM):
-                for t, k in rec_keys.get((e['_source'], e['_rec_id']), []):
-                    self.by[t].setdefault(k, f"{e['id']} ({e['source']})")
         # The account's OWN domain (its email or website) is proof the page or listing belongs to the same organisation,
         # even when the store shows several listings on it (city departments, franchise locations). Only domains used
         # by huge numbers of businesses (gmail.com, facebook.com: 1,000+) stay 'shared'. The name decides the rest.
@@ -58,23 +55,15 @@ class Known:
         return out
 
 
-def lookup_keys(con, accounts, store_evs):
-    """One query each, for all accounts: the keys of every store record tied to them, and which keys are shared."""
-    recs = pd.DataFrame({(e['_source'], e['_rec_id']) for ev in store_evs for e in ev if e['strength'] in (STRONG, MEDIUM)},
-                        columns=['source', 'rec_id'])
-    rec_keys = {}
-    if len(recs):
-        con.register('qr', recs)
-        for src, rid, t, k in con.execute("SELECT source, rec_id, key_type, key FROM k JOIN qr USING (source, rec_id) "
-                                          "WHERE key_type IN ('phone','email','domain','addr') ORDER BY 1, 2, 3, 4").fetchall():
-            rec_keys.setdefault((src, rid), []).append((t, k))
-    keys = {(r.key_type, r.key) for r in M.account_keys(accounts).itertuples()} | {x for v in rec_keys.values() for x in v}
+def shared_keys(con, accounts):
+    """One query for all accounts: which of their own keys are shared by many businesses (and by how many)."""
+    keys = {(r.key_type, r.key) for r in M.account_keys(accounts).itertuples()}
     shared_n = {}
     if keys:
         con.register('qk', pd.DataFrame(sorted(keys), columns=['key_type', 'key']))
         shared_n = {(t, k): n for t, k, n in con.execute(
             "SELECT key_type, key, n_businesses FROM qk JOIN keys_shared USING (key_type, key)").fetchall()}
-    return rec_keys, shared_n
+    return shared_n
 
 
 def strength(links):
