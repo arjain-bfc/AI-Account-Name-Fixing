@@ -41,8 +41,8 @@ call decides both fields, and code checks the AI's answer before anything is wri
 **What DuckDB does here.** DuckDB is a database that lives in a single file and runs inside Python, with no server.
 It does three jobs:
 1. **Holds the evidence store** (`evidence_store.duckdb`): ~22M public records, every name they carry and every
-   phone/email/website/address turned into a standard match key. Matching 300 accounts against all of it takes about
-   90 seconds (`match.py`), because the lookups are joins on those keys.
+   phone/email/website/address turned into a standard match key. Matching a batch of accounts against all of it takes
+   about 1.5–2.5 minutes (`match.py`), because the lookups are joins on those keys.
 2. **Loads the downloads**: the `pipeline/sources/*.sql` files read the CSV and Parquet files directly with SQL.
 3. **Downloads Overture**: `overture_download.py` queries Overture's public files on Amazon S3 and keeps only US places
    and the columns we use.
@@ -177,7 +177,8 @@ optional AI web search (0 = off).
   - A legal ending must be shown with the name.
   - A person's name never replaces a business name.
   - A name with a legal ending isn't swapped for one without.
-  - The old name becomes the DBA when NAME changes to a different company.
+  - When the CRM has no DBA and NAME changes to a different company, a DBA is still written: the AI's, or else the
+    old name (in testing the AI often left it out, and the name we knew the account by was lost).
 
 ## Optional: AI web search pass
 

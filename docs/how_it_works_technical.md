@@ -6,7 +6,7 @@
 
 | Step | What happens | Output |
 |---|---|---|
-| 0. Flags (`flags.py`) | Decide which fields are open for update (NAME, DBA, both or neither). Booked deals: neither. A person's name with no DBA: hold NAME. Blank or placeholder DBA: hold DBA. | `fields` per account |
+| 0. Flags (`flags.py`) | Decide which fields are open for update (NAME, DBA, both or neither). Booked deals: neither. NAME is a person's name: hold NAME (with no DBA, the account is skipped). Blank or placeholder DBA: hold DBA. | `fields` per account |
 | 1. Store (`match.py`) | Match each account to **FMCSA** (4.5M carriers) and **Overture** (17.7M places), held in the DuckDB evidence store (`evidence_store.duckdb`), on phone (incl. FMCSA cell and fax), email, web domain, address (incl. FMCSA mailing address), owner name and business name. Matched records also show their detail: FMCSA last filing update and first registration, Overture chain brand. Values are put into one standard form by standard libraries (phonenumbers, usaddress + scourgify, tldextract, email-validator, cleanco, nameparser) on both sides. Values used by many businesses (gmail.com, City Hall addresses) are marked *shared*. | `1_store.pkl` |
 | 2. Fetch (`search.py`, `websites.py`, `websearch.py`) | Paid, cached in `cache.sqlite`:<br>• the account's own website home page (from its website or email domain)<br>• **Google Maps**: name + city, state<br>• **Google web**: name + full address (property and people-search sites excluded)<br>• **AI web search fallback (optional, off by default)**: `--max-websearch N`; only when nothing tied *and* the account has a real name (2+ words) and a real street; at most 4 searches. Planned as a separate pass after the main run | cache |
 | 3. Build (`evidence.py`) | Every item must **tie** to the account by a matching phone, email, own domain or address. Strength: **strong** = phone / email / own domain; **medium** = address; **weak** = shared value or name only. Items get IDs (E1…), and the names shown are grouped into candidates (C1…). | `3_build.jsonl` |
@@ -37,4 +37,4 @@ Run: `python pipeline/run.py <batch> [store fetch build ai finish] --accounts-fi
 - Businesses with almost no web presence keep their CRM name. Google ranking for vague names ("Lawn Svc") is noisy run to run.
 - **Dissolved entities:** a dissolved LLC at the same address can be an old name. It's flagged to the AI, not filtered out.
 - **Address spelling variants** the normalising library doesn't merge ("Freehill Road" vs "Free Hill Rd") don't tie.
-- Blank DBAs are not filled (by decision: not reliable enough).
+- Blank DBAs are not filled for now (on hold); the AI's suggestions are saved.

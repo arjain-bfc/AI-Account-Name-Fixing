@@ -150,6 +150,9 @@ def step_fetch(folder, acc, args):
                 log(f'fetch: searched {n:,}/{len(st):,}, {serper.used} credits, {ws.used} AI web searches')
     log(f'fetch: searches done, {serper.used} new Serper credits; AI web search for {sum(r is not None for r in res):,} '
         f'accounts ({ws.used} new calls, {sum(r is False for r in res):,} without an answer)')
+    if serper.error:              # never let the AI decide accounts on half their evidence
+        sys.exit(f'STOPPED: Google searching failed ({serper.error}). Fix the cause and run the same command again: '
+                 f'saved searches are reused, only the missing ones are paid for.')
 
 
 def step_build(folder, acc, args):

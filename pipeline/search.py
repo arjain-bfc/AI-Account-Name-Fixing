@@ -5,7 +5,7 @@
   search_evidence  keeps a result only when a phone, email, domain or address in it matches the account (Known)
 Searches are cached (cache.py), so the build step re-reads them without paying again.
 """
-import os, re, threading
+import os, re, threading, time
 from urllib.parse import urlparse
 
 import phonenumbers
@@ -33,6 +33,7 @@ class Serper:
     def __init__(self, max_credits=0, allow_new=False):
         self.cache, self.key = Cache('serper'), os.environ.get('SERPER_API_KEY')
         self.max, self.allow, self.used = max_credits, allow_new, 0
+        self.error = None                      # set when searching stopped on an error
         self._lock = threading.Lock()
 
     def __call__(self, endpoint, q):
@@ -44,16 +45,29 @@ class Serper:
             if not self.allow or self.used >= self.max:
                 return None
             self.used += 1
-        try:
-            r = requests.post(f'https://google.serper.dev/{endpoint}', timeout=30, json={'q': q, 'gl': 'us'},
-                              headers={'X-API-KEY': self.key, 'Content-Type': 'application/json'})
-            r.raise_for_status()
-        except requests.RequestException as ex:      # out of credits, bad key, network: stop searching, keep what we have
-            print(f'Serper stopped: {str(ex)[:150]}', flush=True)
-            self.allow = False
-            return None
+        for attempt in range(5):                     # temporary errors (server error, rate limit, timeout): wait and retry
+            try:
+                r = requests.post(f'https://google.serper.dev/{endpoint}', timeout=30, json={'q': q, 'gl': 'us'},
+                                  headers={'X-API-KEY': self.key, 'Content-Type': 'application/json'})
+                if r.status_code == 429 or r.status_code >= 500:
+                    raise requests.ConnectionError(f'HTTP {r.status_code}')
+                r.raise_for_status()                 # other errors (bad key, out of credits) are not retried
+                break
+            except (requests.ConnectionError, requests.Timeout) as ex:
+                if attempt == 4:
+                    return self._stop(ex)
+                time.sleep(5 * 2 ** attempt)         # 5, 10, 20, 40 s
+            except requests.RequestException as ex:
+                return self._stop(ex)
         self.cache.put(k, r.json())
         return r.json()
+
+    def _stop(self, ex):
+        """Stop searching for the rest of the run; run.py then stops before the AI step."""
+        if self.allow:
+            print(f'Serper stopped: {str(ex)[:150]}', flush=True)
+        self.allow, self.error = False, str(ex)[:150]
+        return None
 
 
 def full_address(a):
