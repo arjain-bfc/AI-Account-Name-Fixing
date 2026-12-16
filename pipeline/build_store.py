@@ -1,4 +1,5 @@
-"""Build the evidence store (data/evidence_store.duckdb) from the downloaded public data. Run once; about 5 hours.
+"""Build the evidence store (data/evidence_store.duckdb) from the downloaded public data. Run once; about 5 hours from scratch, about 1.5 hours when
+the cleaned values (tables norm, nmclean) are carried over from an earlier store.
 
 Steps
   1. extract   sources/<source>.sql pulls raw values out of each source file:
