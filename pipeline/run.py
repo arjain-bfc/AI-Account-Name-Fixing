@@ -109,10 +109,10 @@ def staged(folder, acc):
         for n, e in enumerate(store_ev, 1):
             e['id'] = f'E{n}'
         rows.append((a, store_ev, crowded))
-    shared_n = E.shared_keys(connect(), acc)
+    rec_keys, shared_n = E.lookup_keys(connect(), acc, [ev for _, ev, _ in rows])
     staged_rows = []
     for a, store_ev, crowded in rows:
-        known = E.Known(a, shared_n, crowded)
+        known = E.Known(a, store_ev, rec_keys, shared_n, crowded)
         staged_rows.append((a, store_ev, known, sorted(known.own_domains())[:2]))
     return staged_rows
 

@@ -3,11 +3,16 @@
   store     FMCSA + Overture records the matcher tied to the account (match.py)
   search    Google results (search.py)
   own site  the home page of the account's website or email domain (websites.py)
-  tie       an item counts only when a phone, email, website domain or address in it matches the account's own value -
-            cleaned with normalize.py on both sides. (Values from matched records are not reused: one wrong CRM value
-            could then make several items look like independent proof.) Keys shared by many businesses
+  tie       an item counts only when a phone, email, website domain or address in it matches either
+              - the account's own value (a direct link), or
+              - a value on an FMCSA/Overture record already linked to the account (an indirect link), e.g. a Google
+                Maps listing with the phone shown on the FMCSA record E2. Only for Google and web results, never for
+                the own-website check: that check tests whether the CRM website is really this business, and the
+                record's values can come from that same website (a wrong CRM website would then confirm itself).
+            Values are cleaned with normalize.py on both sides. Keys shared by many businesses
             (keys_shared: gmail.com, City Hall addresses ...) only count as 'shared'.
-  strength  strong = phone / email / own domain; medium = address; weak = shared value or name only
+  strength  strong = direct phone / email / own domain; medium = direct address, or any indirect link (it rests on
+            the record's link to the account, so it is never strong); weak = shared value or name only
 
 Every item gets an ID (E1, E2 ...); the names shown are grouped into candidates (C1, C2 ...).
 """
@@ -25,19 +30,26 @@ OWN_DOMAIN_MAX = 1000
 
 
 class Known:
-    """Every key of the account's own values (phone, email, website/email domain, address)."""
-    def __init__(self, a, shared_n, crowded=False):
-        """shared_n comes from shared_keys (one query for all accounts)."""
+    """The account's own keys (by: direct links) and the keys of store records linked to it (via: indirect links)."""
+    def __init__(self, a, store_ev, rec_keys, shared_n, crowded=False):
+        """rec_keys and shared_n come from lookup_keys (one query for all accounts)."""
         self.by = {t: {} for t in ('phone', 'email', 'domain', 'addr')}     # key -> where we know it from
+        self.via = {t: {} for t in self.by}
         ak = M.account_keys(pd.DataFrame([a]))
         for r in ak.itertuples():
             if r.key_type in self.by:
                 self.by[r.key_type].setdefault(r.key, f'account {r.our_field}')
+        for e in store_ev:
+            if e['strength'] in (STRONG, MEDIUM):
+                for t, k in rec_keys.get((e['_source'], e['_rec_id']), []):
+                    if k not in self.by[t]:
+                        self.via[t].setdefault(k, f"{t} on record {e['id']} ({e['source']}) - indirect link")
         # The account's OWN domain (its email or website) is proof the page or listing belongs to the same organisation,
         # even when the store shows several listings on it (city departments, franchise locations). Only domains used
         # by huge numbers of businesses (gmail.com, facebook.com: 1,000+) stay 'shared'. The name decides the rest.
         self.shared = {(t, k) for t, d in self.by.items() for k in d if (t, k) in shared_n
                        and not (t == 'domain' and d[k].startswith('account') and shared_n[(t, k)] <= OWN_DOMAIN_MAX)}
+        self.shared |= {(t, k) for t, d in self.via.items() for k in d if (t, k) in shared_n}
         if crowded:     # several businesses at the account address: an address-only web hit is not enough
             self.shared |= {('addr', k) for k in self.by['addr']}
 
@@ -50,25 +62,35 @@ class Known:
         out = []
         for t, ks in found.items():
             for k in sorted(ks):
-                if k in self.by[t]:
-                    out.append((t, k, self.by[t][k], (t, k) in self.shared))
+                src = self.by[t].get(k) or self.via[t].get(k)
+                if src:
+                    out.append((t, k, src, (t, k) in self.shared))
         return out
 
 
-def shared_keys(con, accounts):
-    """One query for all accounts: which of their own keys are shared by many businesses (and by how many)."""
-    keys = {(r.key_type, r.key) for r in M.account_keys(accounts).itertuples()}
+def lookup_keys(con, accounts, store_evs):
+    """One query each, for all accounts: the keys of every store record linked to them, and which keys are shared."""
+    recs = pd.DataFrame({(e['_source'], e['_rec_id']) for ev in store_evs for e in ev if e['strength'] in (STRONG, MEDIUM)},
+                        columns=['source', 'rec_id'])
+    rec_keys = {}
+    if len(recs):
+        con.register('qr', recs)
+        for src, rid, t, k in con.execute("SELECT source, rec_id, key_type, key FROM k JOIN qr USING (source, rec_id) "
+                                          "WHERE key_type IN ('phone','email','domain','addr') ORDER BY 1, 2, 3, 4").fetchall():
+            rec_keys.setdefault((src, rid), []).append((t, k))
+    keys = {(r.key_type, r.key) for r in M.account_keys(accounts).itertuples()} | {x for v in rec_keys.values() for x in v}
     shared_n = {}
     if keys:
         con.register('qk', pd.DataFrame(sorted(keys), columns=['key_type', 'key']))
         shared_n = {(t, k): n for t, k, n in con.execute(
             "SELECT key_type, key, n_businesses FROM qk JOIN keys_shared USING (key_type, key)").fetchall()}
-    return shared_n
+    return rec_keys, shared_n
 
 
 def strength(links):
     real = [l for l in links if not l[3]]
-    if any(t in ('phone', 'email') for t, *_ in real) or any(t == 'domain' for t, *_ in real):
+    direct = [l for l in real if l[2].startswith('account')]
+    if any(t in ('phone', 'email', 'domain') for t, *_ in direct):
         return STRONG
     if real:
         return MEDIUM

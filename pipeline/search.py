@@ -150,7 +150,7 @@ def search_evidence(a, known, serper):
         if not st:
             return False
         h = host(link)
-        own = any(t == 'domain' and not sh for t, k, src, sh in links) and not h.endswith(PROFILE_HOSTS)
+        own = any(t == 'domain' and not sh and src.startswith('account') for t, k, src, sh in links) and not h.endswith(PROFILE_HOSTS)
         structured = kind in ('Google Maps', 'Google knowledge panel')     # a real name field; web pages only have titles
         if st == WEAK and max(fuzz.token_set_ratio(N.name_clean(name) or '', N.name_clean(n) or '') for n in mine) < 60:
             return False                                   # shared link only, and a different name: neighbour, not us
