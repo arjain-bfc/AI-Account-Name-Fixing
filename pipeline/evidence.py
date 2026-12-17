@@ -3,16 +3,19 @@
   store     FMCSA + Overture records the matcher tied to the account (match.py)
   search    Google results (search.py)
   own site  the home page of the account's website or email domain (websites.py)
-  tie       an item counts only when a phone, email, website domain or address in it matches either
-              - the account's own value (a direct link), or
-              - a value on an FMCSA/Overture record already linked to the account (an indirect link), e.g. a Google
-                Maps listing with the phone shown on the FMCSA record E2. Only for Google and web results, never for
+  match     an item counts only when a phone, email, website domain or address in it matches either
+              - the account's own CRM value (crm_value = True), or
+              - a value on an FMCSA/Overture record already matched to the account (crm_value = False), e.g. a Google
+                Maps listing with the phone shown on FMCSA record E2. Only for Google and web results, never for
                 the own-website check: that check tests whether the CRM website is really this business, and the
                 record's values can come from that same website (a wrong CRM website would then confirm itself).
-            Values are cleaned with normalize.py on both sides. Keys shared by many businesses
-            (keys_shared: gmail.com, City Hall addresses ...) only count as 'shared'.
-  strength  strong = direct phone / email / own domain; medium = direct address, or any indirect link (it rests on
-            the record's link to the account, so it is never strong); weak = shared value or name only
+            Values are cleaned with normalize.py on both sides. A value used by many unrelated businesses (keys_shared:
+            gmail.com, a registered-agent or City Hall address ...) is flagged used_by_many_businesses.
+            Each item keeps its matches as fields in '_matches' (what, value, matched_against, crm_value,
+            used_by_many_businesses) and as a sentence in 'linked_by', made from those fields; the AI sees the sentence.
+  strength  strong = phone / email / own domain matching a CRM value; medium = address matching a CRM value, or any
+            match via a record (it rests on the record's match to the account, so it is never strong);
+            weak = only values used by many businesses, or the name alone
 
 Every item gets an ID (E1, E2 ...); the names shown are grouped into candidates (C1, C2 ...).
 """
@@ -29,8 +32,30 @@ STORE_SOURCES = {'FMCSA', 'Overture'}
 OWN_DOMAIN_MAX = 1000
 
 
+WHAT = {'phone': 'phone', 'email': 'email', 'domain': 'website domain', 'addr': 'address', 'person': 'contact',
+        'ein': 'tax ID'}
+
+
+def match(what, value, against, crm_value, many=False):
+    """One match, as fields."""
+    return {'what': what, 'value': value, 'matched_against': against, 'crm_value': crm_value,
+            'used_by_many_businesses': many}
+
+
+def describe(matches):
+    """The fields as one plain sentence, for the AI and for people reading the evidence."""
+    out = []
+    for m in matches:
+        w = WHAT.get(m['what'], m['what'])
+        out.append(f"{w} {m['value']} matches the account's {m['matched_against']}" if m['crm_value'] else
+                   f"{w} {m['value']} matches the {w} on {m['matched_against']} (not the account's own value)")
+        if m['used_by_many_businesses']:
+            out[-1] += ' - used by many businesses'
+    return '; '.join(out)
+
+
 class Known:
-    """The account's own keys (by: direct links) and the keys of store records linked to it (via: indirect links)."""
+    """The account's own CRM keys (by) and the keys of store records matched to it (via): key -> (matched_against, crm_value)."""
     def __init__(self, a, store_ev, rec_keys, shared_n, crowded=False):
         """rec_keys and shared_n come from lookup_keys (one query for all accounts)."""
         self.by = {t: {} for t in ('phone', 'email', 'domain', 'addr')}     # key -> where we know it from
@@ -38,33 +63,33 @@ class Known:
         ak = M.account_keys(pd.DataFrame([a]))
         for r in ak.itertuples():
             if r.key_type in self.by:
-                self.by[r.key_type].setdefault(r.key, f'account {r.our_field}')
+                self.by[r.key_type].setdefault(r.key, (r.our_field, True))
         for e in store_ev:
             if e['strength'] in (STRONG, MEDIUM):
                 for t, k in rec_keys.get((e['_source'], e['_rec_id']), []):
                     if k not in self.by[t]:
-                        self.via[t].setdefault(k, f"{t} on record {e['id']} ({e['source']}) - indirect link")
+                        self.via[t].setdefault(k, (f"{e['source']} record {e['id']}", False))
         # The account's OWN domain (its email or website) is proof the page or listing belongs to the same organisation,
         # even when the store shows several listings on it (city departments, franchise locations). Only domains used
         # by huge numbers of businesses (gmail.com, facebook.com: 1,000+) stay 'shared'. The name decides the rest.
-        self.shared = {(t, k) for t, d in self.by.items() for k in d if (t, k) in shared_n
-                       and not (t == 'domain' and d[k].startswith('account') and shared_n[(t, k)] <= OWN_DOMAIN_MAX)}
-        self.shared |= {(t, k) for t, d in self.via.items() for k in d if (t, k) in shared_n}
+        self.many = {(t, k) for t, d in self.by.items() for k in d if (t, k) in shared_n
+                     and not (t == 'domain' and shared_n[(t, k)] <= OWN_DOMAIN_MAX)}
+        self.many |= {(t, k) for t, d in self.via.items() for k in d if (t, k) in shared_n}
         if crowded:     # several businesses at the account address: an address-only web hit is not enough
-            self.shared |= {('addr', k) for k in self.by['addr']}
+            self.many |= {('addr', k) for k in self.by['addr']}
 
     def own_domains(self):
         """The account's own website/email domains that aren't mass domains (gmail.com etc.)."""
-        return {k for k, src in self.by['domain'].items() if src.startswith('account') and ('domain', k) not in self.shared}
+        return {k for k in self.by['domain'] if ('domain', k) not in self.many}
 
     def link(self, found):
-        """[(what, value, where-from, shared?)] for every found key we know."""
+        """The matches (fields) for every found key we know."""
         out = []
         for t, ks in found.items():
             for k in sorted(ks):
-                src = self.by[t].get(k) or self.via[t].get(k)
-                if src:
-                    out.append((t, k, src, (t, k) in self.shared))
+                hit = self.by[t].get(k) or self.via[t].get(k)
+                if hit:
+                    out.append(match(t, k, hit[0], hit[1], (t, k) in self.many))
         return out
 
 
@@ -87,16 +112,15 @@ def lookup_keys(con, accounts, store_evs):
     return rec_keys, shared_n
 
 
-def strength(links):
-    real = [l for l in links if not l[3]]
-    direct = [l for l in real if l[2].startswith('account')]
-    if any(t in ('phone', 'email', 'domain') for t, *_ in direct):
+def strength(matches):
+    real = [m for m in matches if not m['used_by_many_businesses']]
+    if any(m['crm_value'] and m['what'] in ('phone', 'email', 'domain') for m in real):
         return STRONG
     if real:
         return MEDIUM
-    if len({t for t, *_ in links}) >= 2:      # two different shared values together (address + domain) - rare by chance
+    if len({m['what'] for m in matches}) >= 2:      # two different common values together (address + domain) - rare by chance
         return MEDIUM
-    return WEAK if links else None
+    return WEAK if matches else None
 
 
 def crowded_address(out):
@@ -109,6 +133,12 @@ def crowded_address(out):
         if not any(M.name_sim(n, g) >= 80 for g in groups):
             groups.append(n)
     return len(groups) >= 2
+
+
+def store_matches(r):
+    """The record's matches from match.py (missing in stores built before 17 Dec 2026)."""
+    ms = getattr(r, 'matches', None)
+    return [] if ms is None or isinstance(ms, float) else list(ms)
 
 
 def store_evidence(out, crowded=False):
@@ -133,6 +163,8 @@ def store_evidence(out, crowded=False):
                    'linked_by': (r.evidence if isinstance(r.evidence, str) else 'name similarity only, nearby')
                                 + (' (address shared by several businesses)' if crowded and 'addr' in matched else ''),
                    'strength': st, 'registry': r.source == 'FMCSA', 'self_published': False,
+                   '_matches': [match(m['what'], m['value'], m['matched_against'], True, crowded and m['what'] == 'addr')
+                                for m in store_matches(r)],
                    '_source': r.source, '_rec_id': r.rec_id})
     return ev
 
@@ -143,10 +175,11 @@ def site_evidence(a, known, pages):
     ev = []
     names = [n for n in (txt(a['name']), txt(a['doing_business_as'])) if n]
     for d, p in pages.items():
-        src = known.by['domain'].get(d, 'account')
+        m = [match('domain', d, known.by['domain'].get(d, ('website',))[0], True)]
         if 'error' in p:
             ev.append({'source_type': 'own website', 'source': d, 'record': f'https://{d}/', 'site_status': p['error'],
-                       'linked_by': f'domain {d} = {src}', 'strength': WEAK, 'registry': False, 'self_published': True})
+                       'linked_by': describe(m), 'strength': WEAK, 'registry': False, 'self_published': True,
+                       '_matches': m})
             continue
         why = []
         if {N.phone(x) for x in p['phones']} & set(known.by['phone']):
@@ -166,10 +199,10 @@ def site_evidence(a, known, pages):
                    'page_title': p['title'], 'site_name': p['site_name'],
                    'snippet': ' | '.join([*p['structured_names'], *p['copyright'], *p['social_links']])[:400],
                    'legal_lines': p['legal_lines'][:8], 'text_start': p['text_start'],
-                   'linked_by': f'domain {d} = {src}' + (f'; redirects to {p["final_host"]}' if moved else '')
+                   'linked_by': describe(m) + (f'; redirects to {p["final_host"]}' if moved else '')
                                 + ('; ' + ', '.join(why) if why else '; nothing on the page matches the account'),
                    'strength': STRONG if why else WEAK, 'registry': False, 'self_published': True,
-                   '_page': p})
+                   '_matches': m, '_page': p})
     return ev
 
 

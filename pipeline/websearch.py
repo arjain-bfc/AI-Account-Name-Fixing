@@ -14,7 +14,7 @@ import normalize as N
 import search as S
 from cache import Cache
 from common import txt, STRONG, MEDIUM
-from evidence import strength
+from evidence import describe, strength
 
 MAX_SEARCHES = 4
 VERSION = 'v1'          # change when the prompt changes, so old cached answers are not reused
@@ -83,6 +83,6 @@ def websearch_evidence(a, known, answer):
         ev.append({'source_type': 'web page (AI web search)', 'source': S.host(s['url']), 'record': s['url'],
                    'name_shown': s['name_on_page'], 'snippet': s['matching_text'][:220],
                    'status': s['status'] or None,
-                   'linked_by': '; '.join(f"{t} {k} = {src}" + (' (shared by many businesses)' if sh else '') for t, k, src, sh in links),
+                   'linked_by': describe(links), '_matches': links,
                    'strength': st, 'registry': S.host(s['url']).endswith(S.REGISTRY_HOSTS), 'self_published': False})
     return ev

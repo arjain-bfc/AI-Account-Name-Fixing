@@ -16,7 +16,7 @@ import normalize as N
 from cache import Cache
 from common import txt, WEAK
 from flags import is_placeholder
-from evidence import strength
+from evidence import describe, strength
 
 EXCLUDE = ['zillow.com', 'realtor.com', 'redfin.com', 'trulia.com', 'homes.com', 'apartments.com', 'compass.com', 'loopnet.com',
            'whitepages.com', 'intelius.com', 'truepeoplesearch.com', 'fastpeoplesearch.com', 'spokeo.com']   # property and people-search sites
@@ -150,7 +150,7 @@ def search_evidence(a, known, serper):
         if not st:
             return False
         h = host(link)
-        own = any(t == 'domain' and not sh and src.startswith('account') for t, k, src, sh in links) and not h.endswith(PROFILE_HOSTS)
+        own = any(m['what'] == 'domain' and m['crm_value'] and not m['used_by_many_businesses'] for m in links) and not h.endswith(PROFILE_HOSTS)
         structured = kind in ('Google Maps', 'Google knowledge panel')     # a real name field; web pages only have titles
         if st == WEAK and max(fuzz.token_set_ratio(N.name_clean(name) or '', N.name_clean(n) or '') for n in mine) < 60:
             return False                                   # shared link only, and a different name: neighbour, not us
@@ -158,7 +158,7 @@ def search_evidence(a, known, serper):
                    'source': kind if kind.startswith('Google') else h, 'record': link or extra.get('cid'),
                    'name_shown': name if structured else None,
                    'page_title': None if kind.startswith('Google') else name, **{k: v for k, v in extra.items() if v},
-                   'linked_by': '; '.join(f"{t} {k} = {src}" + (' (shared by many businesses)' if sh else '') for t, k, src, sh in links),
+                   'linked_by': describe(links), '_matches': links,
                    'strength': st, 'registry': h.endswith(REGISTRY_HOSTS),
                    'self_published': not structured and (own or h.endswith(SOCIAL_HOSTS))})   # Maps names are often keyword-stuffed
 

@@ -127,10 +127,12 @@ def run(acc, sources):
         hits = hits.fillna('')          # a record can lack a shown value
         hits['line'] = hits.key_type + ': our ' + hits.our_field + ' ' + hits.our_value.astype(str) + ' = their ' + \
             hits.role + ' ' + hits.their_value.where(hits.key_type != 'ein', '(EIN matches)').astype(str)
+        hits['m'] = [(t, str(v), f) for t, v, f in zip(hits.key_type, hits.our_value, hits.our_field)]
         kev = hits.groupby(['account_id', 'source', 'rec_id']).agg(
-            matched=('key_type', lambda s: sorted(set(s))), evidence=('line', lambda s: ' || '.join(sorted(set(s))))).reset_index()
+            matched=('key_type', lambda s: sorted(set(s))), evidence=('line', lambda s: ' || '.join(sorted(set(s)))),
+            matches=('m', lambda s: [{'what': t, 'value': v, 'matched_against': f} for t, v, f in sorted(set(s))])).reset_index()
     else:
-        kev = pd.DataFrame(columns=['account_id', 'source', 'rec_id', 'matched', 'evidence'])
+        kev = pd.DataFrame(columns=['account_id', 'source', 'rec_id', 'matched', 'evidence', 'matches'])
     ev = ns.merge(kev, how='left')
     ev['matched'] = ev.matched.apply(lambda m: m if isinstance(m, list) else [])
     ev['key_points'] = ev.matched.apply(lambda m: sum(POINTS[t] for t in m))
@@ -153,6 +155,6 @@ def run(acc, sources):
         FROM rec r JOIN topk USING (source, rec_id) LEFT JOIN names USING (source, rec_id)""").df()
     top = top.merge(det, how='left')
     cols = ['account_id', 'rank', 'points', 'signals', 'matched_on', 'source', 'record_name', 'all_names', 'status',
-            'record_address', 'reference', 'detail', 'name_sim', 'name_matched', 'evidence', 'rec_id']
+            'record_address', 'reference', 'detail', 'name_sim', 'name_matched', 'evidence', 'matches', 'rec_id']
     out = acc.drop(columns=['names', 'zip', 'federal_tax_id'], errors='ignore').merge(top[cols], how='left', on='account_id')
     return out

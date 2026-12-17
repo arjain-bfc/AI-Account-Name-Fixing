@@ -16,8 +16,9 @@ LUNA_IN, LUNA_OUT = 0.10 / 1e6, 0.50 / 1e6     # $ per token
 
 
 EVIDENCE = """Evidence
-- Code tied each item to the account ("linked_by"): strong = same phone, email or own website; medium = same address;
-  weak = only a shared value or a similar name.
+- Code tied each item to the account ("linked_by"): strong = same phone, email or own website as the account;
+  medium = same address as the account, or a match via an FMCSA/Overture record (not the account's own value);
+  weak = only values used by many businesses, or a similar name.
 - A tie shows an item is connected to the account, not that it is the same company. Related companies (a sister
   company, the owner's other business, another branch) often share a phone, email domain, office or officer.
 - Names: store records, Google Maps and the knowledge panel give name_shown; for web pages read page_title and
