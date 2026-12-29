@@ -297,7 +297,7 @@ def decide_dba(a, ev, f, new_name):
 def fill_dba(a, row, notes, ans):
     """CRM has no DBA and NAME changes to a different company: write the DBA the AI gave, or else the old CRM name
     (unless that is a web address), so the name the business trades under is not lost."""
-    if not (a['use_ai_name'] and not txt(a['crm_dba']) and row['name_decision'] == 'change'):
+    if not (a['use_ai_name'] and not txt(a['doing_business_as']) and row['name_decision'] == 'change'):
         return
     old = txt(a['crm_name'])
     value = row.get('ai_dba') or (None if not old or NOT_A_NAME.search(old) or is_placeholder(old) else fmt_name(kept(ans['name'], old)))
@@ -312,7 +312,7 @@ def fill_blank_dba(a, row, ev, notes):
     dba = row.get('ai_dba') if row['ai_dba_check'] != 'keep_current' else None
     if not dba and NOT_LEGAL in ' '.join(notes):      # the new public name, not used for NAME
         dba = fmt_name(row['name_ai_value'])
-    if not (a['use_ai_name'] and not txt(a['crm_dba']) and not row['new_dba'] and dba) or OTHER_BUSINESS in ' '.join(notes):
+    if not (a['use_ai_name'] and not txt(a['doing_business_as']) and not row['new_dba'] and dba) or OTHER_BUSINESS in ' '.join(notes):
         return
     dba = ending_of(dba)[0]
     if flat(dba).replace(' ', '') == flat(ending_of(row['new_name'] or '')[0]).replace(' ', ''):
@@ -350,8 +350,8 @@ def finalize(a, ev, endings, ans):
         if a[f'use_ai_{field}']:
             row.update({f'new_{field}': value, f'{field}_decision': final})
         else:
-            held = held_name(a) if field == 'name' else crm or None
-            row.update({f'new_{field}': held, f'{field}_decision': 'not_changed' if held == (crm or None) else 'keep_current'})
+            held = held_name(a) if field == 'name' else txt(a['doing_business_as']) or None      # a placeholder DBA is cleared
+            row.update({f'new_{field}': held, f'{field}_decision': 'not_changed' if held == (crm or None) else 'keep_current' if held else 'cleared'})
         row.update({f'{field}_ai_decision': f['decision'], f'{field}_ai_value': f['value'], f'{field}_from': f['from'],
                     f'{field}_cited': cite(f['evidence_ids'], ev)})
     fill_dba(a, row, notes, ans)
@@ -369,6 +369,8 @@ def skipped(a, decision='not_changed', reason=None):
     row = {**base_row(a), 'new_name': held_name(a),
            'name_decision': decision if held_name(a) == (a['crm_name'] or None) else 'keep_current',      # capitals fixed
            'new_dba': a['crm_dba'] or None, 'dba_decision': decision, 'reason': reason}
+    if decision == 'not_changed' and row['new_dba'] and not txt(a['doing_business_as']):      # a placeholder DBA
+        row.update(new_dba=None, dba_decision='cleared')
     if txt(a['is_booked']) == '1':
         row.update(new_name=txt(a['lease_plus_customer_name']) or row['new_name'], name_decision='leaseplus',
                    new_dba=txt(a['lease_plus_doing_business_as']) or None, dba_decision='leaseplus')
@@ -382,7 +384,7 @@ def writeback_rows(row):
                                           'doing_business_as': ('crm_dba', 'new_dba', 'dba_decision', 'dba_cited')}.items():
         before, after = txt(row.get(old)), txt(row.get(new))
         out.append({'account_id': row['account_id'], 'crm_field': field, 'crm_value': before or None,
-                    'new_value': after or None, 'write': after != before,      # a blank new value clears the field (booked deals only)
+                    'new_value': after or None, 'write': after != before,      # a blank new value clears the field (booked deals, placeholder DBAs)
                     'decision': row.get(dec), 'fields': row['fields'], 'evidence': row.get(cited),
                     'note': '; '.join(x for x in (row.get('hold_note'), row.get('check_note')) if x) or None,
                     'reason': row.get('reason')})

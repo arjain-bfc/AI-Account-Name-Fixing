@@ -7,7 +7,7 @@ matched, searched or sent to the AI).
        business's own home page shows (finish.fill_blank_dba).
 
   use_ai_name  off when: booked (LeasePlus name stands) | NAME is a person's name
-  use_ai_dba   off when: booked | the CRM has no DBA | the DBA is a placeholder (TBD, N/A, a date)
+  use_ai_dba   off when: booked | the CRM has no DBA (a placeholder such as TBD, N/A or a date counts as no DBA, and is cleared)
   exception: NAME holding "X dba Y" -> both on (the AI splits it into NAME and DBA)
 
   prepare(accounts) adds:
@@ -15,7 +15,7 @@ matched, searched or sent to the AI).
     use_ai_name / use_ai_dba  the flags; hold_note says why a field keeps its CRM value
     name_is_person            NAME is a person's name (searches then use the DBA only)
     fields                    'name+dba', 'name', 'dba' or 'none' - a label for counts
-    doing_business_as         working value: a placeholder DBA is blanked so it is neither searched nor sent to the AI
+    doing_business_as         working value: a placeholder DBA is blanked, so it is not searched, sent to the AI or kept
 
   python pipeline/flags.py      rebuilds data/business_words.txt and prints the flag counts for all accounts
 """
@@ -95,13 +95,13 @@ def flags(name, dba, booked, contacts=''):
     """(use_ai_name, use_ai_dba, working dba, name_is_person, hold_note)."""
     if booked:
         return False, False, dba, False, 'not changed: booked lease, LeasePlus name and DBA stand'
-    if DBA_IN_TEXT.search(name or ''):
-        return True, True, dba, False, ''
     notes = []
     if is_placeholder(dba):
-        notes.append(f'DBA not changed: the CRM DBA is a placeholder "{dba}"')
+        notes.append(f'the CRM DBA is a placeholder, treated as blank: "{dba}"')
         dba = ''
-    elif not dba:
+    if DBA_IN_TEXT.search(name or ''):
+        return True, True, dba, False, '; '.join(notes)
+    if not dba:
         notes.append('the CRM has no DBA: filled only from the business\'s own home page')
     person = is_person(name, contacts)
     if person:
