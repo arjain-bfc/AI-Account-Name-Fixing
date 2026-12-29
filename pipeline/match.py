@@ -46,13 +46,14 @@ def account_keys(acc):
             for kk in (key or '').split('|'):
                 if kk:
                     rows.append((a.account_id, kt, kk, field, value))
-        for p in [a.phone_number] + split(a.contact_phones):
+        # a contact's own phone or email is labelled as such: it can also lead to the contact's other businesses
+        for p, own in [(a.phone_number, '')] + [(x, 'contact ') for x in split(a.contact_phones)]:
             if pd.notna(p):
-                add('phone', N.phone(p), 'phone', p)
-        for e in [a.email_address] + split(a.contact_emails):
+                add('phone', N.phone(p), own + 'phone', p)
+        for e, own in [(a.email_address, '')] + [(x, 'contact ') for x in split(a.contact_emails)]:
             if pd.notna(e):
-                add('email', N.email(e), 'email', e)
-                add('domain', N.domain(e), 'email domain', e)
+                add('email', N.email(e), own + 'email', e)
+                add('domain', N.domain(e), own + 'email domain', e)
         if pd.notna(a.company_website):
             add('domain', N.domain(a.company_website), 'website', a.company_website)
         if pd.notna(a.street_address_line_1):

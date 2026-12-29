@@ -1,6 +1,7 @@
 """Step 2 (fetch): read each business's own website, home page only, for name evidence.
 
   read_sites(domains, max_scrapes)  ->  {domain: facts}
+  read_pages(urls)                  ->  {url: page text}  search-result pages, for accounts nothing else ties
 
 Fetch order per domain:
   1. Crawl4AI plain HTTP, presenting a normal browser user-agent and not failing on bad certificates (free, ~80% of sites)
@@ -8,7 +9,7 @@ Fetch order per domain:
   3. nothing for dead, parked or for-sale domains and server errors - there is no page to read
 
 Only facts that help with the name are kept (title, site name, structured-data names, copyright lines, lines that
-carry a legal ending, social-link names, phones, emails, ZIPs, the start of the text). Results are cached per domain in
+carry a legal suffix, social-link names, phones, emails, ZIPs, the start of the text). Results are cached per domain in
 the cache (cache.py, table 'sites'), so a site is fetched once.
 """
 import asyncio, json, os, re
@@ -63,11 +64,13 @@ def readable(text):
     return len((text or '').split()) >= MIN_WORDS and not PARKED.search((text or '')[:4000])
 
 
-async def _crawl(domains):
+async def _crawl(domains, urls=None):
+    """Home pages of domains (as facts), or with urls given, those pages as plain text (for search-result pages)."""
     st = AsyncHTTPCrawlerStrategy(browser_config=HTTPCrawlerConfig(method='GET', follow_redirects=True, verify_ssl=False,
                                                                    headers={'User-Agent': UA}))
     cfg = CrawlerRunConfig(cache_mode=CacheMode.BYPASS, page_timeout=15000, verbose=False)
-    urls = {f'https://{d}/': d for d in domains}
+    pages_only = urls is not None
+    urls = {u: u for u in urls} if pages_only else {f'https://{d}/': d for d in domains}
     out = {}
     async with AsyncWebCrawler(crawler_strategy=st, verbose=False) as cr:
         for r in await cr.arun_many(list(urls), config=cfg):        # results come back in any order: key by url
@@ -76,6 +79,10 @@ async def _crawl(domains):
                 continue
             text = r.markdown.raw_markdown if r.success and r.markdown else ''
             final = r.redirected_url or r.url
+            if pages_only:
+                out[d] = {'title': ((r.metadata or {}).get('title') or '')[:150], 'text': text[:30000]} if r.success and text \
+                    else {'error': f'unreadable ({r.status_code or (r.error_message or "")[:60]})'}
+                continue
             if r.success and readable(text):
                 m = r.metadata or {}
                 links = [l.get('href', '') for kind in ('internal', 'external') for l in (r.links or {}).get(kind, [])]
@@ -95,7 +102,7 @@ def _scrape(domain):
     url = f'https://{domain}/'
     try:
         r = requests.post('https://scrape.serper.dev', timeout=40, json={'url': url, 'includeMarkdown': True},
-                          headers={'X-API-KEY': os.environ['SERPER_API_KEY'], 'Content-Type': 'application/json'})
+                          headers={'X-API-KEY': os.environ['SERPER_API_KEY'].split(',')[0].strip(), 'Content-Type': 'application/json'})
         r.raise_for_status()
         page = r.json()
     except Exception as ex:
@@ -107,6 +114,23 @@ def _scrape(domain):
     html = ''.join(f'<script type="application/ld+json">{json.dumps(j)}</script>' for j in page.get('jsonld') or [])
     links = re.findall(r'\((https?://[^)\s]+)\)', text)
     return {**facts(url, m.get('title') or m.get('og:title'), m.get('og:site_name'), text, html, links), 'fetched_by': 'serper'}
+
+
+def read_pages(urls, allow_new=True):
+    """Search-result pages opened with Crawl4AI (free), cached per URL: {url: {'title', 'text'} or {'error'}}.
+    With allow_new=False (build step) only cached pages are returned."""
+    cache = Cache('pages')
+    todo = sorted({u for u in urls if u not in cache})
+    if allow_new and todo:
+        got = asyncio.run(_crawl(None, todo))
+        cache.put_many((u, got.get(u) or {'error': 'unreadable'}) for u in todo)
+    return {u: cache.get(u) for u in urls if u in cache}
+
+
+def saved_sites(domains):
+    """Home pages already read (build step); none are fetched."""
+    cache = Cache('sites')
+    return {d: p for d in domains if (p := cache.get(d)) is not None}
 
 
 def read_sites(domains, max_scrapes=0, batch=500):

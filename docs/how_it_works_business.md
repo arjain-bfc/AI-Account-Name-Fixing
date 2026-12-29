@@ -1,6 +1,6 @@
 # Account Name Cleanup – What It Does
 
-**The problem:** many CRM account names are messy: all capitals, abbreviations ("SPM LLC", "Landscpg Mntnc"), missing or wrong legal endings, or the trading name where the legal name should be. That hurts client communications and loan documents.
+**The problem:** many CRM account names are messy: all capitals, abbreviations ("SPM LLC", "Landscpg Mntnc"), missing or wrong legal suffixes, or the trading name where the legal name should be. That hurts client communications and loan documents.
 
 **What we fix:**
 - **Account Name** → the company's **legal name** (e.g. "Schneider Property Management LLC").

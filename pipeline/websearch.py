@@ -14,7 +14,7 @@ import normalize as N
 import search as S
 from cache import Cache
 from common import txt, STRONG, MEDIUM
-from evidence import describe, strength
+from evidence import tied, describe, strength
 
 MAX_SEARCHES = 4
 VERSION = 'v1'          # change when the prompt changes, so old cached answers are not reused
@@ -36,7 +36,7 @@ SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['sources
 
 def eligible(a, ev):
     name = txt(a['doing_business_as']) or txt(a['name'])
-    return (not any(e['strength'] in (STRONG, MEDIUM) for e in ev)) and len(name.split()) >= 2 and bool(S.street(a))
+    return not tied(ev) and len(name.split()) >= 2 and bool(S.street(a))
 
 
 class WebSearch:
@@ -76,7 +76,7 @@ def websearch_evidence(a, known, answer):
     """Evidence items from a cached answer; a source counts only if its quoted text matches the account."""
     ev = []
     for s in (answer or {}).get('sources', []):
-        links = known.link(S.keys_in(s['matching_text'], s['url'], N.zip5(a['postal_code'])))
+        links = known.link(S.keys_in(s['matching_text'], s['url'], N.zip5(a['postal_code']), known.houses(), txt(a['city'])))
         st = strength(links)
         if st not in (STRONG, MEDIUM):
             continue

@@ -11,7 +11,7 @@ and to every source, so both sides always produce the same key for the same valu
   person    nameparser (+ probablepeople)   'John A. Smith Jr', TX                -> 'SMITH J TX'
                                             (company names -> no key: 'CT CORPORATION SYSTEM', 'ACME LLC')
   ein       python-stdnum                   '33-3016665'                          -> '333016665'
-  name      cleanco (legal endings removed) 'Acme Towing, L.L.C.'                 -> 'ACME TOWING'
+  name      cleanco (legal suffixes removed) 'Acme Towing, L.L.C.'                 -> 'ACME TOWING'
 
 An address key is house number + street name + ZIP5 ('2519 County Road 27' / '2519 CR 27' -> '2519 27 72653'). Directions (N, SW),
 street types (ST, AVE) and unit numbers are left out, so '123 N Main St #4' and '123 Main Street' give the same key.
@@ -158,7 +158,7 @@ def person(name, state):
 
 
 def name_clean(s, _=None):
-    """Business name without legal ending, punctuation or case: 'Acme Towing, L.L.C.' -> 'ACME TOWING'."""
+    """Business name without legal suffix, punctuation or case: 'Acme Towing, L.L.C.' -> 'ACME TOWING'."""
     if s is None or (isinstance(s, float)) or not str(s).strip() or str(s).strip().lower() in ('nan', 'none', 'null'):
         return None
     s = str(s).replace('&', ' and ')

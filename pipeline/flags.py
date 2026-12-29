@@ -3,7 +3,8 @@ The AI always gives both; every rule about which fields are open for update live
 matched, searched or sent to the AI).
 
   NAME is the legal name (the registered company, or the owner for a sole proprietor).
-  DBA  is the public-facing name. It is only corrected when the CRM already has one - never added.
+  DBA  is the public-facing name. It is corrected when the CRM has one; a blank one is filled only with a name the
+       business's own home page shows (finish.fill_blank_dba).
 
   use_ai_name  off when: booked (LeasePlus name stands) | NAME is a person's name
   use_ai_dba   off when: booked | the CRM has no DBA | the DBA is a placeholder (TBD, N/A, a date)
@@ -28,7 +29,9 @@ from names import ending_of
 
 WORDS_FILE = DATA / 'business_words.txt'
 PLACEHOLDERS = {'na', 'n a', 'none', 'same', 'same as above', 'same as name', 'dba', 'self', 'null', 'tbd', 'unknown',
-                'no', 'not applicable', 'x', 'test'}
+                'no', 'not applicable', 'x', 'test', 'self employed', 'mr', 'mrs', 'ms'}
+# common in public bodies' names, which have no legal suffix, so build_business_words does not learn them
+PUBLIC_WORDS = {'department', 'authority', 'association', 'commission', 'division', 'government', 'district'}
 DBA_IN_TEXT = re.compile(r'(?<![a-z])(?:d\.?\s*/?\s*b\.?\s*/?\s*a\b\.?|doing business as\b)\s*:?', re.I)
 
 
@@ -38,7 +41,7 @@ def words(s):
 
 # ---------------------------------------------------------------- person names
 def build_business_words(names, min_count=20, max_first=0.4):
-    """Words common in registered business names (those with a legal ending) that rarely come first:
+    """Words common in registered business names (those with a legal suffix) that rarely come first:
     'towing', 'services', 'landscaping' ... but not 'john' or 'smith'. Learnt from our own accounts."""
     seen, first = collections.Counter(), collections.Counter()
     for n in names:
@@ -54,11 +57,11 @@ def build_business_words(names, min_count=20, max_first=0.4):
 def business_words():
     if not WORDS_FILE.exists():
         sys.exit(f'{WORDS_FILE} missing: run python pipeline/flags.py once')
-    return frozenset(WORDS_FILE.read_text().split())
+    return frozenset(WORDS_FILE.read_text().split()) | PUBLIC_WORDS
 
 
 def is_person(name, contacts=''):
-    """A person's name, not a business. It must have no legal ending, no business word and 2+ words, and match one of the
+    """A person's name, not a business. It must have no legal suffix, no business word and 2+ words, and match one of the
     account's own contacts: all its words in a contact's name, or a contact's name in it plus at most one more word (a
     middle name). A looser tie - one shared word, as in "Ken Kramer" / "Kenneth Kramer" - counts only if the
     probablepeople library also reads it as a person. With no tie to a contact, the library alone is not trusted: on our
@@ -91,18 +94,18 @@ def is_placeholder(dba):
 def flags(name, dba, booked, contacts=''):
     """(use_ai_name, use_ai_dba, working dba, name_is_person, hold_note)."""
     if booked:
-        return False, False, dba, False, 'booked: LeasePlus name/DBA stand'
+        return False, False, dba, False, 'not changed: booked lease, LeasePlus name and DBA stand'
     if DBA_IN_TEXT.search(name or ''):
         return True, True, dba, False, ''
     notes = []
     if is_placeholder(dba):
-        notes.append(f'DBA held: placeholder "{dba}"')
+        notes.append(f'DBA not changed: the CRM DBA is a placeholder "{dba}"')
         dba = ''
     elif not dba:
-        notes.append('DBA held: none in CRM')
+        notes.append('the CRM has no DBA: filled only from the business\'s own home page')
     person = is_person(name, contacts)
     if person:
-        notes.append('NAME held: a person')
+        notes.append("NAME not changed, except capitals: it is a person's name (the search finds the person, not the business)")
     return not person, bool(dba), dba, person, '; '.join(notes)
 
 
@@ -124,4 +127,4 @@ if __name__ == '__main__':
     print(f'{WORDS_FILE.name}: {len(business_words())} words')
     acc = prepare(acc)
     print('AI values used for:'); print(acc.fields.value_counts().to_string())
-    print('\nwhy held:'); print(acc.hold_note.str.split('; ').explode().str.replace(r' ".*"$', '', regex=True).value_counts().drop('', errors='ignore').to_string())
+    print('\nwhy not changed:'); print(acc.hold_note.str.split('; ').explode().str.replace(r' ".*"$', '', regex=True).value_counts().drop('', errors='ignore').to_string())

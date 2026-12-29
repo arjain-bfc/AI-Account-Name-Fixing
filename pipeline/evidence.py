@@ -16,6 +16,7 @@
   strength  strong = phone / email / own domain matching a CRM value; medium = address matching a CRM value, or any
             match via a record (it rests on the record's match to the account, so it is never strong);
             weak = only values used by many businesses, or the name alone
+            one step up: medium by the account's own address, and the company's name carries a contact's surname -> strong
 
 Every item gets an ID (E1, E2 ...); the names shown are grouped into candidates (C1, C2 ...).
 """
@@ -27,6 +28,8 @@ from rapidfuzz import fuzz
 import normalize as N
 import match as M
 from common import txt, STRONG, MEDIUM, WEAK
+from flags import business_words
+from names import ending_of
 
 STORE_SOURCES = {'FMCSA', 'Overture'}
 OWN_DOMAIN_MAX = 1000
@@ -82,6 +85,10 @@ class Known:
         """The account's own website/email domains that aren't mass domains (gmail.com etc.)."""
         return {k for k in self.by['domain'] if ('domain', k) not in self.many}
 
+    def houses(self):
+        """The house numbers of the account's addresses (and of its matched records' addresses)."""
+        return {k.split()[0] for k in list(self.by['addr']) + list(self.via['addr'])}
+
     def link(self, found):
         """The matches (fields) for every found key we know."""
         out = []
@@ -110,6 +117,11 @@ def lookup_keys(con, accounts, store_evs):
         shared_n = {(t, k): n for t, k, n in con.execute(
             "SELECT key_type, key, n_businesses FROM qk JOIN keys_shared USING (key_type, key)").fetchall()}
     return rec_keys, shared_n
+
+
+def tied(ev):
+    """Something ties the account: a strong or medium item."""
+    return any(e['strength'] in (STRONG, MEDIUM) for e in ev)
 
 
 def strength(matches):
@@ -169,13 +181,18 @@ def store_evidence(out, crowded=False):
     return ev
 
 
-def site_evidence(a, known, pages):
+def site_evidence(a, known, pages, found=None):
     """One item per own-domain home page. Tied by the account's own website/email domain; strong only when something
-    on the page also matches the account (phone, email, ZIP, name, or a domain that spells the name), else weak."""
+    on the page also matches the account (phone, email, ZIP, name, or a domain that spells the name), else weak.
+    found = {domain: how search found it} for sites that are not on the account (search.found_sites): the page itself must
+    then match: strong with the account's phone or email on it, medium with its ZIP or name, else weak."""
     ev = []
     names = [n for n in (txt(a['name']), txt(a['doing_business_as'])) if n]
     for d, p in pages.items():
-        m = [match('domain', d, known.by['domain'].get(d, ('website',))[0], True)]
+        m = [] if found else [match('domain', d, known.by['domain'].get(d, ('website',))[0], True)]
+        tie = found[d] if found else describe(m)
+        if found and 'error' in p:
+            continue
         if 'error' in p:
             ev.append({'source_type': 'own website', 'source': d, 'record': f'https://{d}/', 'site_status': p['error'],
                        'linked_by': describe(m), 'strength': WEAK, 'registry': False, 'self_published': True,
@@ -192,18 +209,43 @@ def site_evidence(a, known, pages):
         if any(fuzz.token_set_ratio(N.name_clean(n) or '', N.name_clean(s) or '') >= 85 for n in names for s in shown if s):
             why.append('page shows the account name')
         label = re.sub(r'[^a-z0-9]', '', d.split('.')[0])
-        if label and any(fuzz.partial_ratio(label, re.sub(r'[^a-z0-9]', '', n.lower())) >= 85 for n in names if len(label) >= 4):
+        if not found and label and any(fuzz.partial_ratio(label, re.sub(r'[^a-z0-9]', '', n.lower())) >= 85 for n in names if len(label) >= 4):
             why.append('domain spells the account name')
         moved = p['final_host'] and p['final_host'] != d and not p['final_host'].endswith('.' + d)
         ev.append({'source_type': 'own website', 'source': d, 'record': p['url'],
                    'page_title': p['title'], 'site_name': p['site_name'],
                    'snippet': ' | '.join([*p['structured_names'], *p['copyright'], *p['social_links']])[:400],
                    'legal_lines': p['legal_lines'][:8], 'text_start': p['text_start'],
-                   'linked_by': describe(m) + (f'; redirects to {p["final_host"]}' if moved else '')
+                   'linked_by': tie + (f'; redirects to {p["final_host"]}' if moved else '')
                                 + ('; ' + ', '.join(why) if why else '; nothing on the page matches the account'),
-                   'strength': STRONG if why else WEAK, 'registry': False, 'self_published': True,
-                   '_matches': m, '_page': p})
+                   'strength': (WEAK if not why else STRONG if not found or {'same phone', 'same email'} & set(why) else MEDIUM),
+                   'registry': False, 'self_published': True, '_matches': m, '_page': p})
     return ev
+
+
+def surnames(contacts):
+    out = set()
+    for c in re.split(r'[|;,]', contacts or ''):
+        w = [x for x in re.findall(r'[a-z]+', c.lower().replace("'", '')) if len(x) > 1 and x not in ('jr', 'sr', 'ii', 'iii')]
+        if len(w) >= 2 and len(w[-1]) >= 3 and w[-1] not in business_words():
+            out.add(w[-1])
+    return out
+
+
+def surname_clue(a, ev):
+    """Address + a contact's surname in the company's name are two separate clues ('Schneider Property Management LLC' at
+    the address of contact Austin Schneider): such a medium item becomes strong. Not for addresses shared by many."""
+    people = surnames(txt(a['contact_names']))
+    for e in ev:
+        if e['strength'] != MEDIUM or not any(m['what'] == 'addr' and m['crm_value'] and not m['used_by_many_businesses']
+                                              for m in e.get('_matches') or []):
+            continue
+        name = e.get('name_shown') or re.split(r'\s[|–—-]\s', e.get('page_title') or '')[0]
+        words = {re.sub(r"'s?$", '', w).replace("'", '') for w in re.findall(r"[a-z']+", name.lower())}
+        hit = {p for p in people if p in words or p + 's' in words}
+        if hit and (ending_of(name)[1] or (words - hit) & business_words()):
+            e['strength'] = STRONG
+            e['linked_by'] += f"; the name also carries the surname of the account's contact ({', '.join(sorted(hit))})"
 
 
 def group_names(ev):

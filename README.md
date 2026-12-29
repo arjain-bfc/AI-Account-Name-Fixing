@@ -76,7 +76,7 @@ Each source is downloaded once into `data/sources/`, then loaded into the eviden
 | FMCSA public API (Socrata), Overture public files (S3) | the two public sources | `get_data/` |
 | phonenumbers, email-validator, tldextract | phone, email and website keys | `normalize.py` |
 | usaddress, usaddress-scourgify | address keys (USPS standard form) | `normalize.py` |
-| cleanco, nameparser, probablepeople, python-stdnum | legal endings, person names, person-vs-business, tax IDs | `normalize.py`, `names.py`, `flags.py` |
+| cleanco, nameparser, probablepeople, python-stdnum | legal suffixes, person names, person-vs-business, tax IDs | `normalize.py`, `names.py`, `flags.py` |
 | RapidFuzz | name similarity | `match.py`, `evidence.py`, `search.py`, `finish.py` |
 | pandas, pyarrow | tables and Parquet files | throughout |
 | Jupyter | the walkthrough notebook | `notebooks/` |
@@ -95,10 +95,11 @@ fetch         search.py     Google Maps and web searches (Serper, paid, cached)
               websearch.py  OPTIONAL, off by default (--max-websearch 0): an AI web search for accounts where nothing
                             tied; meant as a separate later pass (see below)
 build         evidence.py   every item tied to the account, rated strong / medium / weak
-              names.py      legal endings shown next to the account's names
+              names.py      legal suffixes shown next to the account's names
               ai.py         the AI request (prompt + account + evidence)                                 -> 3_build.jsonl
 ai            ai.py         one call per account                                                         -> 4_ai_<tag>.jsonl
-finish        finish.py     proof check, legal-ending check, one spelling, CRM write-back rows           -> 5_results_<tag>.csv
+              people.py     capitals of people's names, a separate short prompt                          -> 4_people_<tag>.jsonl
+finish        finish.py     proof check, legal-suffix check, one spelling, CRM write-back rows           -> 5_results_<tag>.csv
                                                                                                          -> 6_writeback_<tag>.csv
 ```
 
@@ -117,7 +118,7 @@ key*) so the same value written two ways still matches, using the same code for 
 | **strong / medium / weak** | how an item is tied: strong = phone, email or own website; medium = address; weak = a value many businesses share, or the name only |
 | **match key** | a phone, email, website or address in one standard form (see above) |
 | **evidence store** | the local database of public records (FMCSA, Overture) searched for every account |
-| **open for update / held** | whether a field may be changed for an account; a held field keeps its current value |
+| **open for update / not_changed** | whether a field may be changed for an account; a field not open keeps its current value (decision `not_changed`, with the reason in `hold_note`, e.g. "DBA left blank: the CRM has no DBA") |
 | **write-back** | the rows to be written to the CRM: old value, new value, and the evidence behind it |
 
 ## Setup
@@ -174,9 +175,9 @@ optional AI web search (0 = off).
 - **How the AI decides** (the NAME steps 1–5, DBA rules, formatting): the prompt in `ai.py`.
 - **What code double-checks** (`finish.py`):
   - A new value must be shown by a strong item or two independent medium items.
-  - A legal ending must be shown with the name.
-  - A person's name never replaces a business name.
-  - A name with a legal ending isn't swapped for one without.
+  - A legal suffix must be shown with the name.
+  - A business registered under its owner's name (shown by a state, federal or FMCSA record with the business as its DBA): the person goes in NAME and the business in DBA, unless the business has its own LLC or Inc. Otherwise a person's name never replaces a business name.
+  - A name with a legal suffix isn't swapped for one without.
   - When the CRM has no DBA and NAME changes to a different company, a DBA is still written: the AI's, or else the
     old name (in testing the AI often left it out, and the name we knew the account by was lost).
 
@@ -187,7 +188,7 @@ Off by default. With `--max-websearch N` the fetch step runs an AI web search (A
 and a real street. Answers are cached; the build step uses any cached answer.
 
 - When: as a separate pass after the main run, on the accounts that found nothing (newest first), with a set budget.
-- Value: improves about 9% of the accounts it runs on, mostly a missing legal ending; finds some names nothing else
+- Value: improves about 9% of the accounts it runs on, mostly a missing legal suffix; finds some names nothing else
   does (state registries). Tested on ~250 calls.
 - Cost: about $0.041 per account searched (~$14 per 1,000 Bing searches + tokens); ~8% of accounts are eligible,
   about $1,100 if run on all of them. The main run without it is about $740.
